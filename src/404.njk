@@ -1,45 +1,11 @@
 ---
+layout: layout.njk
+title: "404 · 페이지를 찾을 수 없습니다"
 permalink: 404.html
 eleventyExcludeFromCollections: true
+missing: true
+actor: passage
+target: "/"
 ---
-<!doctype html>
-<html lang="ko">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <title>404 · 페이지를 찾을 수 없습니다</title>
-  <link rel="icon" href="/images/monitor-night.png">
-  <style>
-    {% include "screen.css" %}
-
-    body {
-      display: grid;
-      place-items: center;
-      font: 15px/1.5 "Dotum", "Apple SD Gothic Neo", sans-serif;
-    }
-
-    main { text-align: center; padding-bottom: 6vh; }
-    img { width: min(100vw, 640px, 82vh); }
-    h1 { margin: 0.3em 0 0.12em; font: 2.5rem/1.1 Consolas, monospace; }
-    a {
-      position: fixed;
-      left: 12px;
-      bottom: max(10px, env(safe-area-inset-bottom));
-      padding: 10px;
-      background: #000;
-      color: #ff0000;
-      text-shadow: none;
-    }
-    a:hover, a:focus-visible { color: #fff; }
-  </style>
-</head>
-<body class="crt">
-  <main>
-    <img src="/images/passage.png" width="320" height="240" alt="">
-    <h1>404</h1>
-    <p>페이지를 찾을 수 없습니다.</p>
-  </main>
-  <a class="blinking" href="/">돌아가기</a>
-</body>
-</html>
+<span class="code">404</span>
+<span class="back">돌아가기</span>
