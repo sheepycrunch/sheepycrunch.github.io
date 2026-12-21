@@ -1,0 +1,62 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  font-weight: normal;
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+}
+
+::selection { color: #fff; background: #00f; }
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 2px;
+  -webkit-tap-highlight-color: rgb(128 128 128 / 18%);
+}
+
+a:hover, a:focus-visible {
+  transition: color 0.1s linear, background-color 0.1s linear;
+}
+
+:focus-visible { outline: dotted 2px currentColor; outline-offset: 3px; }
+
+.crt {
+  color: #fff;
+  background: #000;
+  text-shadow: -0.75px 0 rgb(255 0 0 / 48%), 0.75px 0 rgb(0 162 255 / 54%);
+}
+
+.crt::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: repeating-linear-gradient(transparent 0 1px, rgb(0 0 0 / 15%) 1px 2px);
+}
+
+.crt .blinking { animation: blinking 2.5s ease-in-out infinite; }
+
+@keyframes blinking {
+  0%, 100% { text-decoration-color: #900c3f; }
+  50% { text-decoration-color: #000; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

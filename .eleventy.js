@@ -4,11 +4,11 @@ module.exports = function(eleventyConfig) {
 
   // Site config
   const siteConfig = {
-    title: "warawara",
+    title: "sheepycrunch",
     author: {
-      name: "warawara",
+      name: "sheepycrunch",
     },
-    description: "warawara",
+    description: "sheepycrunch",
     navigation: [
       { name: "app", url: "/app.html" },
       { name: "privacy", url: "/privacy.html" },
