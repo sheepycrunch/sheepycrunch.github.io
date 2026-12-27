@@ -5,10 +5,12 @@ module.exports = function(eleventyConfig) {
   // Site config
   const siteConfig = {
     title: "sheepycrunch",
+    url: "https://sheepycrunch.github.io",
     author: {
       name: "sheepycrunch",
     },
-    description: "sheepycrunch",
+    description: "sheepycrunch — 인디 웹 게임과 작은 실험들을 모아둔 개인 공간",
+    ogImage: "/images/monitor.png",
     navigation: [
       { name: "app", url: "/app.html" },
       { name: "privacy", url: "/privacy.html" },
@@ -21,6 +23,8 @@ module.exports = function(eleventyConfig) {
 
   // Add passthrough copy
   eleventyConfig.addPassthroughCopy("src/images");
+  eleventyConfig.addPassthroughCopy("src/robots.txt");
+  eleventyConfig.addPassthroughCopy("src/favicon.ico");
 
   // HTML minify (production only)
   if (process.env.ELEVENTY_ENV === 'production') {

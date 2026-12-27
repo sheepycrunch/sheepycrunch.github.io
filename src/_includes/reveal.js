@@ -44,6 +44,7 @@
     el.classList.remove('can-blink');
     el.dataset.state = 'waiting';
     progress(el, 0);
+    if (img.loading === 'lazy') img.loading = 'eager';
     try {
       await img.decode();
       if (img.naturalWidth !== 320 || img.naturalHeight !== 240) throw new Error();
