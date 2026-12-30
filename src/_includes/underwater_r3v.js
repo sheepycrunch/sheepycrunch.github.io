@@ -44,9 +44,9 @@
 
   function setup() {
     if (document.hidden) return;
-    const scale = max(3, max(innerWidth, innerHeight) / 192);
-    const w = max(64, round(innerWidth / scale));
-    const h = max(64, round(innerHeight / scale));
+    const scale = max(6, max(innerWidth, innerHeight) / 96);
+    const w = max(48, round(innerWidth / scale));
+    const h = max(36, round(innerHeight / scale));
     if (canvas.width === w && canvas.height === h && mode === root.dataset.mode) return;
     mode = root.dataset.mode;
     paint = scene(w, h, mode === 'dark');
@@ -118,7 +118,7 @@
             const py = horizon * h + k * .94, v = py / h;
             const px = stride * .5 + ((x + dx) * k - (v - horizon) * h * tilt) / (1 + .35 * (v - horizon));
             if (py < first || py >= end - 1 || px < 1 || px >= stride - 1) continue;
-            const weight = 2.36 * sat((v - .62) * 4.9) * sat((1.17 - v) * 6.3)
+            const weight = 2.36 * (h / 120) * sat((v - .62) * 4.9) * sat((1.17 - v) * 6.3)
               * (.74 + .38 * swell(3.7 * x + 2.8 * z - t * 1.82 + 3 * n) + e * 20);
             const ix = px | 0, iy = py | 0, u = px - ix, r = py - iy;
             const i = (iy - first) * stride + ix;
