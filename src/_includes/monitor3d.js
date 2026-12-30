@@ -193,16 +193,19 @@
         l = h;
         h = t;
       }
-      const first = ceil(y[l] - 0.5),
-        end = ceil(y[h] - 0.5);
+      const first = max(0, ceil(y[l] - 0.5)),
+        end = min(240, ceil(y[h] - 0.5));
       firstRow = min(firstRow, first);
       stop = max(stop, end);
       const slope = (x[h] - x[l]) / (y[h] - y[l]);
-      for (let row = first; row < end; row++) edge[dir + row] = x[l] + 0.5 + (row + 0.5 - y[l]) * slope;
+      for (let row = first; row < end; row++)
+        edge[dir + row] = max(0, min(320, x[l] + 0.5 + (row + 0.5 - y[l]) * slope));
     }
     for (let row = firstRow; row < stop; row++) {
       const first = edge[row],
-        end = 320 * row + edge[row + 240];
+        right = edge[row + 240];
+      if (first >= right) continue;
+      const end = 320 * row + right;
       let i = 320 * row + first;
       if (!mat) {
         if (zbuf) {
@@ -279,7 +282,7 @@
   }
   const left = pendulum(),
     right = pendulum();
-  function blade(p, side, ax, ay, az, cy, sy, pitch, dt) {
+  function blade(p, side, ax, ay, az, cy, sy, pitch, dt, mat) {
     if (dt) {
       const vx = (ax - p.x) / dt,
         vz = (az - p.z) / dt;
@@ -304,8 +307,8 @@
     p.z = az;
 
     // The inner edge rests six degrees off vertical (droops slightly inward when unplugged).
-    const roll = Math.PI / 30 + p.roll - (unplugged ? 0.045 * cutEase : 0),
-      sweep = p.pitch - 0.06 - pitch * 0.48;
+    const roll = Math.PI / 30 + p.roll - (unplugged && !mat ? 0.045 * cutEase : 0),
+      sweep = p.pitch - 0.06 - (mat ? 0 : pitch * 0.48);
     const cr = cos(roll),
       sr = sin(roll),
       cp = cos(sweep),
@@ -318,7 +321,17 @@
       const u = side * (along * sr + across * cr),
         v = along * cr - across * sr;
       const w = v * sp + thickness * cp;
-      project(36 + i, ax + cy * u + sy * w, ay - v * cp + thickness * sp, az - sy * u + cy * w);
+      if (mat) {
+        const ly = -v * cp + thickness * sp;
+        project(
+          36 + i,
+          ax + mat[0] * u + mat[1] * ly + mat[2] * w,
+          ay + mat[3] * u + mat[4] * ly + mat[5] * w,
+          az + mat[6] * u + mat[7] * ly + mat[8] * w,
+        );
+      } else {
+        project(36 + i, ax + cy * u + sy * w, ay - v * cp + thickness * sp, az - sy * u + cy * w);
+      }
     }
     draw(plate);
     return max(abs(p.roll), abs(p.pitch), abs(p.vr), abs(p.vp));
@@ -329,25 +342,12 @@
   let curYaw = -0.55,
     curPitch = -0.09,
     curRoll = 0;
-  function renderPose(yaw, pitch, roll, dt = 1 / 60) {
-    curYaw = yaw;
-    curPitch = pitch;
-    curRoll = roll;
-    const cy = cos(yaw),
-      sy = sin(yaw),
-      cp = cos(pitch),
-      sp = sin(pitch);
-    const cr = cos(roll),
-      sr = sin(roll);
-    const xx = cy * cr + sy * (sp * sr),
-      xy = -cy * sr + sy * (sp * cr),
-      xz = sy * cp;
-    const yx = cp * sr,
-      yy = cp * cr,
-      yz = -sp;
-    const zx = -sy * cr + cy * (sp * sr),
-      zy = sy * sr + cy * (sp * cr),
-      zz = cy * cp;
+  const curMat = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+  function renderMatrix(xx, xy, xz, yx, yy, yz, zx, zy, zz, dt = 1 / 60, rigidBlades = false, yawRef = 0, pitchRef = 0) {
+    curMat[0] = xx; curMat[1] = xy; curMat[2] = xz;
+    curMat[3] = yx; curMat[4] = yy; curMat[5] = yz;
+    curMat[6] = zx; curMat[7] = zy; curMat[8] = zz;
     for (let i = 0, j = 0; i < (burnt ? 36 : 32); i++, j += 3) {
       const a = point[j],
         b = point[j + 1],
@@ -355,15 +355,12 @@
       project(i, xx * a + xy * b + xz * c, yx * a + yy * b + yz * c, zx * a + zy * b + zz * c);
     }
 
-    // The case meets the rear at z = -.22 and the chin at y = -.64. The
-    // side planes separate the floating blades, so no depth buffer is needed.
+    // Exact separating-plane painter's sort valid for ANY 3D rotation matrix in SO(3).
     pixels.fill(0);
     if (zbuf) zbuf.fill(0);
     const below = 4.45 * zy < -0.64,
       behind = 4.45 * zz < -0.22;
-    // The plates trail the case a little while it looks around, yet line up
-    // with it again once it has turned fully away (the lag is zero at ±π).
-    const lag = yaw - 0.15 * sin(yaw),
+    const lag = yawRef - 0.15 * sin(yawRef),
       bladeCos = cos(lag),
       bladeSin = sin(lag);
     let motion = 0;
@@ -375,7 +372,10 @@
           const a = u * xx + 0.55 * xy + 0.2 * xz,
             b = u * yx + 0.55 * yy + 0.2 * yz,
             c = u * zx + 0.55 * zy + 0.2 * zz;
-          motion = max(motion, blade(side < 0 ? left : right, side, a, b, c, bladeCos, bladeSin, pitch, dt));
+          motion = max(
+            motion,
+            blade(side < 0 ? left : right, side, a, b, c, bladeCos, bladeSin, pitchRef, dt, rigidBlades ? curMat : null),
+          );
         }
       }
       if (!pass) {
@@ -403,6 +403,33 @@
     if (!burnt) ctx.putImageData(frame, 0, 0);
     canvas.onpose?.();
     return motion > 0.002;
+  }
+
+  function renderPose(yaw, pitch, roll, dt = 1 / 60) {
+    curYaw = yaw;
+    curPitch = pitch;
+    curRoll = roll;
+    const cy = cos(yaw),
+      sy = sin(yaw),
+      cp = cos(pitch),
+      sp = sin(pitch);
+    const cr = cos(roll),
+      sr = sin(roll);
+    return renderMatrix(
+      cy * cr + sy * (sp * sr),
+      -cy * sr + sy * (sp * cr),
+      sy * cp,
+      cp * sr,
+      cp * cr,
+      -sp,
+      -sy * cr + cy * (sp * sr),
+      sy * sr + cy * (sp * cr),
+      cy * cp,
+      dt,
+      false,
+      yaw,
+      pitch,
+    );
   }
 
   const homeYaw = -0.55,
@@ -442,11 +469,32 @@
     cutPitch = 0,
     cutRoll = 0,
     cutEase = 0,
+    tumble = null,
     boot = null,
+    bootYaw = 0,
+    bootPitch = 0,
+    bootRoll = 0,
+    reviveGrooveAt = 0,
+    reviveGrooveUntil = 0,
+    wasRevivingGroove = false,
     timer,
     start,
     still,
     burst;
+
+  // Exact unit quaternion helpers for gimbal-lock-free 3D rigid-body tumbling.
+  const qMul = (a, b) => [
+    a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+    a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+    a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+    a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+  ];
+  function eulerToQuat(yaw, pitch, roll) {
+    const qy = [cos(yaw * 0.5), 0, sin(yaw * 0.5), 0];
+    const qx = [cos(pitch * 0.5), sin(pitch * 0.5), 0, 0];
+    const qz = [cos(roll * 0.5), 0, 0, sin(roll * 0.5)];
+    return qMul(qMul(qy, qx), qz);
+  }
   function block(cx, cy, r, color) {
     const left = max(0, (cx - r) | 0),
       right = min(320, (cx + r) | 0);
@@ -710,8 +758,8 @@
     if (t >= 5) return rise(now);
     paint(t);
     zbuf = null;
-    // Lock monitor angle straight-on & fixed throughout the entire 5s boot sequence.
-    renderPose(0, 0, 0, 0);
+    // Keep the monitor's existing dead angle fixed throughout BIOS boot (no snap to straight-on).
+    renderPose(bootYaw, bootPitch, bootRoll, 0);
     last = now;
     if (t < 0.9) {
       still = pixels.slice();
@@ -728,15 +776,16 @@
     boot = null;
     burnt = false;
     still = start = burst = undefined;
-    yaw = targetYaw = 0;
-    pitch = targetPitch = 0;
-    roll = targetRoll = 0;
-    // Awake: returns to forward rhythm if mouse is outside, or snaps straight to cursor.
-    if (away) {
-      awayAt = now;
-      rhythmMix = 0;
-      targetYaw = targetPitch = targetRoll = 0;
-    } else pointer = seen;
+    // Preserve current angle instead of snapping straight-on, and groove rhythmically
+    // without following the mouse during the 3s revival speech (5s..8s).
+    yaw = targetYaw = bootYaw;
+    pitch = targetPitch = bootPitch;
+    roll = targetRoll = bootRoll;
+    pointer = null;
+    reviveGrooveAt = now;
+    reviveGrooveUntil = now + 3000;
+    wasRevivingGroove = true;
+    rhythmMix = 0;
     left.vr = right.vr = 8;
     left.vp = right.vp = -2.4;
     active = true;
@@ -761,6 +810,48 @@
         rect(64 - halfW, 47, halfW * 2, 2, 248);
       }
     }
+    if (tumble) {
+      const tt = max(0, (now - tumble.t0) * 0.001);
+      // Starts at 2.0× base angular velocity at snap, smoothly easing to 1.0× over 0.5s!
+      const u = min(1, tt / 0.5);
+      const speedMul = 1 + (1 - u) * (1 - u);
+      if (tumble.inWater) tumble.waterDrag *= exp(-2.2 * dt);
+      const omega = tumble.baseSpeed * speedMul * tumble.waterDrag;
+      const half = 0.5 * omega * dt;
+      const sh = sin(half),
+        ch = cos(half);
+      const q = qMul([ch, tumble.ax * sh, tumble.ay * sh, tumble.az * sh], tumble.q);
+      const invL = 1 / (sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) || 1);
+      tumble.q = [q[0] * invL, q[1] * invL, q[2] * invL, q[3] * invL];
+      const [qw, qx, qy, qz] = tumble.q;
+      const xx = 1 - 2 * (qy * qy + qz * qz),
+        xy = 2 * (qx * qy - qw * qz),
+        xz = 2 * (qx * qz + qw * qy);
+      const yx = 2 * (qx * qy + qw * qz),
+        yy = 1 - 2 * (qx * qx + qz * qz),
+        yz = 2 * (qy * qz - qw * qx);
+      const zx = 2 * (qx * qz - qw * qy),
+        zy = 2 * (qy * qz + qw * qx),
+        zz = 1 - 2 * (qx * qx + qy * qy);
+      renderMatrix(xx, xy, xz, yx, yy, yz, zx, zy, zz, dt, true);
+      tumble.lastOmega = omega;
+      tumble.lastMul = speedMul;
+      if (port.rear) tumble.sawRear = true;
+      canvas.tumbleState = {
+        active: true,
+        t: tt,
+        speedMul,
+        omega,
+        axis: [tumble.ax, tumble.ay, tumble.az],
+        sawRear: tumble.sawRear,
+      };
+      if (tumble.running) schedule();
+      else {
+        active = false;
+        last = 0;
+      }
+      return;
+    }
     const u = max(0, min(1, t / 0.44));
     cutEase = u * u * (3 - 2 * u);
     const shudder = t < 0.28 ? 0.04 * sin(36 * t) * exp(-12 * t) : 0;
@@ -783,6 +874,17 @@
     if (unplugged) return powercut(now);
     if (boot !== null) return warmup(now);
     if (burnt) return blowout(now);
+    const revivingGroove = now < reviveGrooveUntil;
+    if (revivingGroove) {
+      pointer = null;
+    } else if (wasRevivingGroove) {
+      wasRevivingGroove = false;
+      if (away) {
+        awayAt = now;
+      } else if (seen) {
+        pointer = seen;
+      }
+    }
     // Coalesce pointer events into at most one layout read per animation frame.
     if (pointer) {
       const rect = canvas.getBoundingClientRect();
@@ -795,7 +897,15 @@
       pointer = null;
     }
     const dt = last ? min(0.05, (now - last) * 0.001) : 1 / 60;
-    if (away) {
+    if (revivingGroove) {
+      rhythmMix = min(1, rhythmMix + dt * 4.2);
+      // Groove rhythmically around current heading without following the cursor during revival speech!
+      const beat = ((now - reviveGrooveAt) * 0.001 * Math.PI * 2) / 0.86;
+      const s = sin(beat);
+      targetYaw = bootYaw + sin(beat + 0.35) * 0.14 * rhythmMix;
+      targetPitch = (0.01 - abs(s) * 0.095 + cos(beat * 2) * 0.048) * rhythmMix;
+      targetRoll = s * 0.185 * rhythmMix;
+    } else if (away) {
       rhythmMix = min(1, rhythmMix + dt * 2.8);
       // Face forward and groove rhythmically with 3D head tilt (roll), nod (pitch), and slight yaw sway.
       const beat = ((now - awayAt) * 0.001 * Math.PI * 2) / 1.04; // ~115 BPM groove cycle
@@ -806,7 +916,7 @@
     } else {
       rhythmMix = max(0, rhythmMix - dt * 6);
     }
-    const k = 1 - exp((away ? -6.5 : -11) * dt);
+    const k = 1 - exp((revivingGroove || away ? -6.5 : -11) * dt);
     yaw += (targetYaw - yaw) * k;
     pitch += (targetPitch - pitch) * k;
     roll += (targetRoll - roll) * k;
@@ -874,6 +984,7 @@
     const pullSettling = abs(pullYaw - gPullYaw) + abs(pullPitch - gPullPitch) + abs(pullRoll - gPullRoll) > 0.0008;
     active =
       renderPose(finalYaw, finalPitch, finalRoll, dt) ||
+      revivingGroove ||
       away ||
       shiver > 0.01 ||
       strainProg > 0.01 ||
@@ -936,6 +1047,9 @@
     if (unplugged || !burnt || boot !== null) return;
     clearTimeout(timer);
     glass.set(glassArt);
+    bootYaw = curYaw;
+    bootPitch = curPitch;
+    bootRoll = curRoll;
     boot = performance.now();
     last = 0;
     schedule();
@@ -970,7 +1084,62 @@
     schedule();
   };
 
-  // Rapid shiver/tremble + CRT RF crackle static + progressive crimson reddening during cord strain.
+  // True 3D rigid-body tumble launched by cord-snap torque: tau = r_port(world) × F_snap.
+  // Starts at 2.0× baseSpeed at snap and smoothly decelerates to 1.0× over 0.5s.
+  canvas.startTumble = (fx, fy, fz, baseSpeed = 10.5) => {
+    const q0 = eulerToQuat(curYaw, curPitch, curRoll);
+    // Lever arm from CRT CoM (0, -0.05, -0.10) to rear bottom-right power port (-0.44, -0.48, -1.08) in world space.
+    const rx0 = -0.44,
+      ry0 = -0.43,
+      rz0 = -0.98;
+    const rwx = curMat[0] * rx0 + curMat[1] * ry0 + curMat[2] * rz0;
+    const rwy = curMat[3] * rx0 + curMat[4] * ry0 + curMat[5] * rz0;
+    const rwz = curMat[6] * rx0 + curMat[7] * ry0 + curMat[8] * rz0;
+    // Exact 3D cross-product torque tau = r_world × F_snap, weighted by CRT principal inertia.
+    let tx = (rwy * fz - rwz * fy) / 1.0;
+    let ty = (rwz * fx - rwx * fz) / 1.05;
+    let tz = (rwx * fy - rwy * fx) / 0.92;
+    let tl = length(tx, ty, tz);
+    if (tl < 0.05) {
+      tx = -0.35;
+      ty = fx >= 0 ? -0.82 : 0.82;
+      tz = fx >= 0 ? 0.45 : -0.45;
+      tl = length(tx, ty, tz);
+    }
+    tumble = {
+      q: q0,
+      ax: tx / tl,
+      ay: ty / tl,
+      az: tz / tl,
+      baseSpeed,
+      t0: performance.now(),
+      inWater: false,
+      waterDrag: 1,
+      running: true,
+      sawRear: !!port.rear,
+      lastOmega: baseSpeed * 2,
+      lastMul: 2,
+    };
+    canvas.tumbleState = {
+      active: true,
+      t: 0,
+      speedMul: 2,
+      omega: baseSpeed * 2,
+      axis: [tumble.ax, tumble.ay, tumble.az],
+      sawRear: tumble.sawRear,
+    };
+    last = 0;
+    active = true;
+    schedule();
+  };
+  canvas.setWaterDrag = (inWater) => {
+    if (tumble) tumble.inWater = !!inWater;
+  };
+  canvas.stopTumble = () => {
+    if (tumble) tumble.running = false;
+  };
+
+  // Rapid shiver/tremble + CRT RF crackle static during cord strain.
   canvas.tremble = (level, prog = 0) => {
     shiver = unplugged || burnt ? 0 : max(0, min(1, level || 0));
     strainProg = unplugged || burnt ? 0 : max(0, min(1, prog || 0));

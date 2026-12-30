@@ -189,9 +189,9 @@
     true,
   );
 
-  // ---- post-snap drop into the Ethereal sea ---------------------------------
+  // ---- post-snap drop into the Ethereal sea (true 3D rigid-body tumble!) ----
 
-  function startFall() {
+  function startFall(fx, fy, fz) {
     if (falling || sunk) return;
     falling = true;
     splashed = false;
@@ -200,12 +200,14 @@
     button.disabled = true;
     const stale = performance.now() - lastMoveAt > 120;
     const dir = x < 0 ? -1 : 1;
-    // Crisp recoil pop off the snapped cord + unmistakable tumbling rotation!
+    // Crisp recoil pop off the snapped cord + true 3D torque tumble inside monitor3d.js!
     fallVx = stale ? dir * 68 : max(-260, min(260, lastDragVx * 0.25 + dir * 58));
     fallVy = -95;
     fallRot = 0;
-    fallSpin = dir * (8.7 + random() * 3.6);
-    canvas.style.transformOrigin = '50% 50%';
+    fallSpin = 0;
+    canvas.style.rotate = '';
+    const baseSpin = 8.7 + random() * 3.6;
+    canvas.startTumble?.(fx ?? dir, fy ?? 0, fz ?? 0.35, baseSpin);
     wake();
   }
 
@@ -440,6 +442,7 @@
         splashAt = now;
         const splashX = geo.sLeft - geo.mLeft + x + geo.w * HOME_X;
         spawnSplash(splashX, waterY);
+        canvas.setWaterDrag?.(true);
         canvas.dispatchEvent(new Event('splash'));
       }
       if (splashed && !bubbled && now - splashAt >= 150) {
@@ -453,13 +456,10 @@
         // Water drag slows the plunge into a steady sink timed with the underwater bubble SFX.
         fallVy += (182 - fallVy) * min(1, h * 5.2);
         fallVx *= 0.94;
-        fallSpin *= 0.96;
       }
       x += fallVx * h;
       y += fallVy * h;
-      fallRot += fallSpin * h;
       applyTransform();
-      canvas.style.rotate = fallRot.toFixed(4) + 'rad';
       // Live 17-point wavy 3D ocean-plane polygon clip (follows the moving 3D waves in atmo.js!).
       if (geo.sTop - geo.mTop + y + geo.sh * 0.9 >= waterY - 14) {
         const panelLeft = geo.sLeft - geo.mLeft + x;
@@ -479,6 +479,7 @@
       if (geo.sTop - geo.mTop + y + geo.sh * 0.08 > waterY + 26 * unit) {
         sunk = true;
         falling = false;
+        canvas.stopTumble?.();
         panel.style.visibility = 'hidden';
         panel.setAttribute('aria-hidden', 'true');
         if (ropes.length > 1) ropes = [ropes[0]];
@@ -614,9 +615,16 @@
       d = hypot(dx, dy) || 1;
     for (const q of [p[at - 1], p[at - 2]]) (q.ox = q.x + (dx / d) * 7), (q.oy = q.y + (dy / d) * 7 + 3);
     for (const q of ropes[1].points.slice(0, 3)) (q.ox = q.x - (dx / d) * 8), (q.oy = q.y - (dy / d) * 8);
+    // True 3D pull-direction recoil vector (hole -> plug in screen space, +Z out of back wall).
+    const cdx = geo.plug.x - geo.hole.x,
+      cdy = geo.plug.y - geo.hole.y,
+      cd = hypot(cdx, cdy) || 1;
+    const fx = cdx / cd,
+      fy = -cdy / cd,
+      fz = 0.35;
     spawnSparks(where.x, where.y);
     canvas.dispatchEvent(new Event('zap'));
-    startFall();
+    startFall(fx, fy, fz);
     wake();
   }
 
