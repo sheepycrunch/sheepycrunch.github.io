@@ -490,10 +490,10 @@
       }
     }
 
-    // 3b. 1.0s after CRT disappears into the sea, slowly reel the dangling cut stub into the hole.
+    // 3b. 1.0s after CRT disappears into the sea, slowly reel the long dangling stub into the hole.
     if (cut && sunk && !stubGone && ropes[0]) {
       if (now >= stubRetractAt) {
-        const p = min(1, (now - stubRetractAt) / 2100);
+        const p = min(1, (now - stubRetractAt) / 2600);
         const ease = p * p * (3 - 2 * p);
         stubRemain = 1 - ease;
         ropes[0].seg = stubOrigSeg * stubRemain;
@@ -603,7 +603,7 @@
     canvas.cordPull?.(0, 0, 0);
 
     const p = ropes[0].points,
-      at = 10,
+      at = N - 3,
       seg = (geo.maxCord * 1.05) / (N - 1),
       where = p[at];
     ropes = [
