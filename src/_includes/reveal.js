@@ -35,9 +35,21 @@
   }
   let audio,
     recording,
+    decoded,
     voice,
     last = -1,
     clicks = 0;
+  function stopVoice() {
+    if (!voice) return;
+    voice.onended = null;
+    try {
+      voice.stop();
+    } catch {}
+    try {
+      voice.disconnect();
+    } catch {}
+    voice = null;
+  }
   async function sound(id) {
     // Release the audio device at rest. A stopped take must never suspend
     // the next one, even if both ended events arrive in the same frame.
@@ -46,26 +58,31 @@
     }
     try {
       audio ||= new AudioContext();
-      voice?.stop();
+      stopVoice();
       if (audio.state === 'suspended') audio.resume().catch(() => {});
-      let data;
-      if (id === 100) data = pop();
-      else {
+      let data = id === 100 ? pop() : decoded;
+      if (!data) {
         recording ||= fetch('/audio/zako.m4a')
           .then((r) => r.arrayBuffer())
-          .then((b) => audio.decodeAudioData(b));
+          .then((b) => audio.decodeAudioData(b))
+          .then((b) => (decoded = b));
         data = await recording;
         if (id !== clicks) return;
+        stopVoice();
       }
-      voice = audio.createBufferSource();
-      voice.buffer = data;
-      voice.onended = idle;
-      voice.connect(audio.destination);
-      if (id === 100) voice.start();
+      const next = audio.createBufferSource();
+      next.buffer = data;
+      next.onended = () => {
+        if (voice === next) voice = null;
+        idle();
+      };
+      next.connect(audio.destination);
+      voice = next;
+      if (id === 100) next.start();
       else {
         const n = lines.length;
         last = (last + 1 + ((random() * (last < 0 ? n : n - 1)) | 0)) % n;
-        voice.start(0, ...lines[last]);
+        next.start(0, ...lines[last]);
       }
     } catch {
       // Visual feedback works independently of Web Audio and AAC availability.

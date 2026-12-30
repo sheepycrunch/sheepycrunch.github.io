@@ -340,7 +340,6 @@
       behind = 4.45 * zz < -0.22;
     const bladeCos = cos(yaw * 0.85),
       bladeSin = sin(yaw * 0.85);
-    if (burnt) vent = abs(zx) > 0.43 ? (zx > 0 ? 33 : 32) : 2;
     let motion = 0;
     for (let pass = 0; pass < 2; pass++) {
       for (let side = -1; side <= 1; side += 2) {
@@ -382,8 +381,8 @@
   // wisps need repainting after that, at 12 Hz. Reduced motion draws once.
   let burnt = false,
     start,
-    vent,
-    still;
+    still,
+    burst;
   function block(cx, cy, r, color) {
     const left = max(0, (cx - r) | 0),
       right = min(320, (cx + r) | 0);
@@ -391,8 +390,104 @@
       for (let i = 320 * j + left; i < 320 * j + right; i++) if (!still || !still[i]) pixels[i] = color;
     }
   }
+  function fillTri(ax, ay, bx, by, cx, cy, color) {
+    if (ay > by) {
+      let t = ax;
+      ax = bx;
+      bx = t;
+      t = ay;
+      ay = by;
+      by = t;
+    }
+    if (by > cy) {
+      let t = bx;
+      bx = cx;
+      cx = t;
+      t = by;
+      by = cy;
+      cy = t;
+    }
+    if (ay > by) {
+      let t = ax;
+      ax = bx;
+      bx = t;
+      t = ay;
+      ay = by;
+      by = t;
+    }
+    const spanY = cy - ay;
+    if (spanY < 0.5) return;
+    const top = max(0, ceil(ay - 0.5)),
+      bot = min(240, ceil(cy - 0.5)),
+      mid = by;
+    const invLong = (cx - ax) / spanY,
+      invTop = by - ay > 1e-4 ? (bx - ax) / (by - ay) : 0,
+      invBot = cy - by > 1e-4 ? (cx - bx) / (cy - by) : 0;
+    for (let row = top; row < bot; row++) {
+      const py = row + 0.5;
+      let l = ax + (py - ay) * invLong,
+        r = py < mid ? ax + (py - ay) * invTop : bx + (py - by) * invBot;
+      if (l > r) {
+        const t = l;
+        l = r;
+        r = t;
+      }
+      const x0 = max(0, ceil(l - 0.5)),
+        x1 = min(320, ceil(r - 0.5));
+      if (x0 < x1) pixels.fill(color, 320 * row + x0, 320 * row + x1);
+    }
+  }
+  // 7-pointed concave hit-spark burst: evenly spread spikes with ±0.15 angle
+  // jitter and ±0.25 random distance & thickness per spike.
+  function makeBurst() {
+    const n = 7,
+      step = (Math.PI * 2) / n,
+      spin = Math.random() * Math.PI * 2;
+    const ang = doubles(n),
+      dist = doubles(n),
+      thick = doubles(n),
+      vAng = doubles(n),
+      vDist = doubles(n);
+    for (let i = 0; i < n; i++) {
+      ang[i] = spin + i * step + (Math.random() * 2 - 1) * 0.15;
+      dist[i] = 1 + (Math.random() * 2 - 1) * 0.25;
+      thick[i] = 1 + (Math.random() * 2 - 1) * 0.25;
+    }
+    for (let i = 0; i < n; i++) {
+      const next = (i + 1) % n;
+      const gap = (next ? ang[next] : ang[0] + Math.PI * 2) - ang[i];
+      vAng[i] = ang[i] + gap * (0.5 + (thick[i] - thick[next]) * 0.12);
+      vDist[i] = 0.5 * (thick[i] + thick[next]);
+    }
+    return { ang, dist, vAng, vDist };
+  }
+  function drawStar(cx, cy, outerR, innerR, color) {
+    const { ang, dist, vAng, vDist } = burst;
+    for (let i = 0; i < 7; i++) {
+      const prev = (i + 6) % 7;
+      const tr = outerR * dist[i],
+        tx = cx + cos(ang[i]) * tr,
+        ty = cy + sin(ang[i]) * tr;
+      const lr = innerR * vDist[prev],
+        lx = cx + cos(vAng[prev]) * lr,
+        ly = cy + sin(vAng[prev]) * lr;
+      const rr = innerR * vDist[i],
+        rx = cx + cos(vAng[i]) * rr,
+        ry = cy + sin(vAng[i]) * rr;
+      // Pull edge midpoints gently inward for sharp concave anime impact curves.
+      const lmx = cx + (tx + lx - 2 * cx) * 0.4,
+        lmy = cy + (ty + ly - 2 * cy) * 0.4;
+      const rmx = cx + (tx + rx - 2 * cx) * 0.4,
+        rmy = cy + (ty + ry - 2 * cy) * 0.4;
+      fillTri(cx, cy, lx, ly, lmx, lmy, color);
+      fillTri(cx, cy, lmx, lmy, tx, ty, color);
+      fillTri(cx, cy, tx, ty, rmx, rmy, color);
+      fillTri(cx, cy, rmx, rmy, rx, ry, color);
+    }
+  }
   function blowout(now) {
     start ??= now;
+    burst ??= makeBurst();
     const t = reduced.matches ? 2 : (now - start) * 0.001;
     if (!still) {
       if (t < 0.4) {
@@ -428,26 +523,17 @@
         const alpha = max(0, min(1, row / 22)) * (1 - h * h) * (145 + 50 * sin(h * 19 + k - t * 3));
         block(x[32 + k] + drift, row, 1.65 + 2.2 * h, (alpha << 24) | 0x8b8886);
       }
-    } else if (t < 0.35) {
-      const u = t / 0.35;
-      // Short asymmetric tongues with bright cores, then detached embers.
-      for (let i = 0; i < 96; i++) {
-        const k = i % 5 === 4 ? vent : i % 5;
-        const f = ((i % 7) + 1) * (u + 0.08);
-        const a = x[k] + (x[k] - 160) * 0.085 * f + sin(i * 13) * (7 + 6 * f);
-        const b = y[k] - f * (7 + 6 * cos(i * 7)) + 12 * u * u;
-        if (i < 25 && u < 0.75) {
-          const r = (1 - u) * (5 + (i % 4));
-          for (let j = 4; j >= 0; j--) {
-            block(
-              a + j * sin(i + j + 12 * u),
-              b - j * r * 0.85,
-              r * (1 - j * 0.17),
-              j > 2 ? 0xff1335f5 : j ? 0xff139bff : 0xff6cdeff,
-            );
-          }
-          block(a - 1, b + 2, r * 0.5, 0xffbbf9ff);
-        } else block(a, b, 1.7 - u, i % 2 ? 0xff2150f7 : 0xff3ac5ff);
+    } else if (t < 0.32) {
+      // Overlapping 7-pointed concave hit-spark centered on the monitor, larger
+      // than the CRT at peak and snapping cleanly away before static settles.
+      const cx = (x[12] + x[14]) * 0.5,
+        cy = (y[12] + y[14]) * 0.5;
+      const pop = t < 0.045 ? 0.58 + (t / 0.045) * 0.52 : max(0, 1.1 * (1 - ((t - 0.045) / 0.275) ** 1.35));
+      const pinch = max(0.28, 1 - (t / 0.32) * 0.72);
+      if (pop > 0.03) {
+        drawStar(cx, cy, 94 * pop, 31 * pop * pinch, 0xff1638ff);
+        if (t < 0.27) drawStar(cx, cy, 74 * pop, 24 * pop * pinch, 0xff18b8ff);
+        if (t < 0.2) drawStar(cx, cy, 48 * pop, 16 * pop * pinch, 0xffcef9ff);
       }
     }
     ctx.putImageData(frame, 0, 0);
