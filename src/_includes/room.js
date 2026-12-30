@@ -122,7 +122,7 @@
       wake();
     };
     if (canvas.plea) canvas.plea(arm);
-    else arm(2367);
+    else arm(1894);
     wake();
   }
 
