@@ -109,11 +109,11 @@
   function beginStrain() {
     if (cut || strainState !== 'idle') return;
     strainState = 'loading';
-    const arm = (durMs) => {
+    const arm = (snapMs) => {
       if (strainState !== 'loading' || cut || !grab) return;
       strainState = 'counting';
       strainStart = performance.now();
-      const wait = durMs + 1000;
+      const wait = snapMs;
       snapDue = strainStart + wait;
       clearTimeout(snapTimer);
       snapTimer = setTimeout(() => {
@@ -122,7 +122,7 @@
       wake();
     };
     if (canvas.plea) canvas.plea(arm);
-    else arm(1894);
+    else arm(5586);
     wake();
   }
 

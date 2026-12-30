@@ -17,6 +17,7 @@
   const lines = {{ voice.lines | dump | safe }};
   const reviveLine = {{ voice.reviveLine | dump | safe }};
   const pleaLine = {{ voice.pleaLine | dump | safe }};
+  const pleaSnap = {{ voice.pleaSnap | dump | safe }};
   const sfx = {{ sfx | dump | safe }};
 
   // ---- Shared top-right volume bar + pixel speaker mute button --------------
@@ -387,13 +388,14 @@
   }
 
   // Cord-pull plea voice + real TV/electrical crackling static loop underneath!
+  // Reports pleaSnap (4/5 through the sustained 'う~~~~') so room.js snaps mid-scream.
   canvas.plea = async (onStarted) => {
     const gen = ++pleaGen;
     clicks++;
-    const durMs = pleaLine[1] * 1000;
+    const snapMs = pleaSnap * 1000;
     if (life === 'unplugged') return;
     if (life !== 'alive') {
-      onStarted?.(durMs);
+      onStarted?.(snapMs);
       return;
     }
     startStrainNoise(gen);
@@ -418,9 +420,9 @@
       next.connect(master);
       voice = next;
       next.start(0, ...pleaLine);
-      onStarted?.(durMs);
+      onStarted?.(snapMs);
     } catch {
-      if (gen === pleaGen && life !== 'unplugged') onStarted?.(durMs);
+      if (gen === pleaGen && life !== 'unplugged') onStarted?.(snapMs);
     }
   };
   canvas.stopPlea = () => {
