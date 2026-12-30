@@ -774,8 +774,8 @@
           (nBig - 0.5) * 0.28;
         const crestV = max(0.09, min(0.68, peakWave));
         const topMask = smoothstep(crestV - 0.05, crestV + 0.2, v);
-        // Hard-zero safety feather at v=0..0.06 and v=0.92..1.0 so mesh borders NEVER show!
-        const safeV = smoothstep(0.03, 0.11, v) * smoothstep(1.0, 0.9, v);
+        // Hard-zero safety feather ONLY at top open rim (v=0..0.11); keep waterline root solid to v=1.0!
+        const safeTop = smoothstep(0.03, 0.11, v);
 
         // Streaky aerated spray ribbons & lacy watery gaps inside the rising curtain.
         const streaks = ootWrapNoise(u * 16, v * 3.0, 16, 61);
@@ -783,9 +783,9 @@
         // Bright frothy white foam ridge right along the ragged curling crest.
         const lipDist = (v - (crestV + 0.09)) / 0.1;
         const foamLip = Math.exp(-(lipDist * lipDist)) * (0.45 + 0.55 * nFine) * 0.68;
-        // Churning foamy waterline base collar.
-        const baseDist = (v - 0.84) / 0.13;
-        const baseFoam = Math.exp(-(baseDist * baseDist)) * (0.5 + 0.5 * nLace) * 0.78;
+        // Dense churning foamy waterline root collar grounded directly into the 3D sea surface.
+        const baseDist = (v - 0.94) / 0.18;
+        const baseFoam = Math.exp(-(baseDist * baseDist)) * (0.62 + 0.38 * nLace) * 0.95;
         // Detached airborne spray droplets hovering above the ragged peaks.
         let drops = 0;
         if (v < crestV + 0.04 && v > 0.05) {
@@ -794,7 +794,7 @@
         }
 
         const body = topMask * (0.34 + 0.66 * nBig) * lace;
-        const raw = (body + foamLip + baseFoam) * safeV + drops * safeV;
+        const raw = (body + foamLip + baseFoam) * safeTop + drops * safeTop;
         const mapped = (raw / (0.52 + raw)) * 1.46;
         ootCrown[py * CW + px] = round(max(0, min(1, mapped)) * 255);
       }
@@ -940,10 +940,10 @@
           w2 = 1 - w0 - w1;
         const u = w0 * u0 + w1 * u1 + w2 * u2;
         const vMesh = w0 * v0 + w1 * v1 + w2 * v2;
-        // Mesh-space feather guarantees the top open rim NEVER clips into a sharp cup line!
-        const edgeFeather = smoothstep(0.0, 0.14, vMesh) * smoothstep(1.0, 0.91, vMesh);
+        // Feather ONLY the ragged open top rim; keep the waterline root solid right into the sea!
+        const edgeFeather = smoothstep(0.0, 0.14, vMesh);
         if (edgeFeather <= 0.01) continue;
-        const vTex = max(0, min(1, vMesh + vScroll));
+        const vTex = max(0, min(0.99, vMesh + vScroll));
         const rawI8 = sampleI8(ootCrown, 64, 32, u, vTex, true) * edgeFeather;
         if (rawI8 < 4) continue;
         const i8 = max(0, (rawI8 - erode) / max(0.25, 1 - erode / 255));
@@ -974,8 +974,10 @@
 
     const rise = sin(min(1, p * 1.04) * PI * 0.94);
     const fallSink = smoothstep(0.48, 1.0, p) * cone.sinkDrop;
-    const yBotPx = -fallSink;
-    const yTopPx = max(yBotPx + 6, cone.hPeak * (0.14 + 0.86 * rise) - fallSink * 0.72);
+    // Root the frustum skirt slightly into the 3D sea plane from frame 0 so it sits flush with zero gap!
+    const embed = cone.hPeak * 0.14;
+    const yBotPx = -embed - fallSink;
+    const yTopPx = max(yBotPx + 6, cone.hPeak * (0.14 + 0.86 * rise) - embed * 0.4 - fallSink * 0.72);
     const rMidPx = rBotPx + (rTopPx - rBotPx) * 0.56;
     const yMidPx = yBotPx + (yTopPx - yBotPx) * 0.52;
 
@@ -1033,7 +1035,7 @@
       const u0 = (i / SEG) * 2 + uOff;
       const u1 = ((i + 1) / SEG) * 2 + uOff;
       const wzBase = max(1.8, czW + zMid * rBotW);
-      const seaLineY = horizonV + (camH / wzBase) * focalV + 1.5;
+      const seaLineY = horizonV + (camH / wzBase) * focalV + 5.5;
       for (let b = 0; b < 2; b++) {
         const [rA, yA, vA, wA] = rings[b];
         const [rB, yB, vB, wB] = rings[b + 1];
@@ -1358,7 +1360,7 @@
     for (const idx of order) {
       const cone = splashFx.cones[idx];
       const env = idx === 0 ? splashEnv : cone2Env;
-      if (drawInvertedFrustum(buf, cone, t, splashFx.x, splashFx.y + 1, splashPrim, env, layer, seed20 + cone.seed)) {
+      if (drawInvertedFrustum(buf, cone, t, splashFx.x, splashFx.y + 3, splashPrim, env, layer, seed20 + cone.seed)) {
         alive = true;
       } else if (t < cone.delay) {
         alive = true;
