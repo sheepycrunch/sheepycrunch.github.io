@@ -161,9 +161,16 @@
     ctx.putImageData(frame, 0, 0);
   }
 
+  let inView = true;
+
   function schedule(fast) {
     clearTimeout(timer);
     cancelAnimationFrame(raf);
+    timer = raf = 0;
+    if (document.hidden || !inView) {
+      last = 0;
+      return;
+    }
     // 30 fps is plenty for a slow turn; the flip gets every frame.
     if (fast) raf = requestAnimationFrame(tick);
     else timer = setTimeout(() => (raf = requestAnimationFrame(tick)), 30);
@@ -207,5 +214,12 @@
 
   render(dark, 0, 1);
   canvas.dataset.ready = '1';
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver((entries) => {
+      inView = entries[0]?.isIntersecting ?? true;
+      schedule(!!popped);
+    }).observe(canvas);
+  }
+  document.addEventListener('visibilitychange', () => schedule(!!popped));
   schedule(false);
 })();

@@ -583,8 +583,9 @@
   } catch {}
 
   function loop(now) {
-    animId = requestAnimationFrame(loop);
+    animId = 0;
     if (document.hidden) return;
+    animId = requestAnimationFrame(loop);
     // Smooth ~14fps 3D ocean flow with minimal CPU cost (0% GPU).
     if (now - lastTick < 72) return;
     lastTick = now;
@@ -594,7 +595,7 @@
   }
 
   setupScene();
-  animId = requestAnimationFrame(loop);
+  if (!document.hidden) animId = requestAnimationFrame(loop);
   let resizeTimer = 0;
   addEventListener('resize', () => {
     clearTimeout(resizeTimer);
@@ -602,6 +603,14 @@
   });
   new MutationObserver(setupScene).observe(root, { attributes: true, attributeFilter: ['data-mode'] });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !animId) animId = requestAnimationFrame(loop);
+    if (document.hidden) {
+      if (animId) {
+        cancelAnimationFrame(animId);
+        animId = 0;
+      }
+    } else if (!animId) {
+      lastTick = 0;
+      animId = requestAnimationFrame(loop);
+    }
   });
 })();

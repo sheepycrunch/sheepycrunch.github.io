@@ -1003,8 +1003,14 @@
     if (active) schedule();
   }
 
+  let inView = true;
+
   function schedule() {
     if (queued) return;
+    if (document.hidden || !inView) {
+      last = 0;
+      return;
+    }
     queued = true;
     requestAnimationFrame(tick);
   }
@@ -1187,6 +1193,22 @@
   renderPose(yaw, pitch, roll, 0);
   canvas.dataset.ready = '1';
   canvas.closest('.stage')?.classList.add('ready');
+  const syncVis = () => {
+    if (document.hidden || !inView) {
+      last = 0;
+      return;
+    }
+    if (active || away || pointer || tumble?.running || boot !== null || shiver > 0.01 || strainProg > 0.01) {
+      schedule();
+    }
+  };
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver((entries) => {
+      inView = entries[0]?.isIntersecting ?? true;
+      syncVis();
+    }).observe(canvas);
+  }
+  document.addEventListener('visibilitychange', syncVis);
   window.addEventListener('pointermove', aim, { passive: true });
   window.addEventListener('pointerdown', aim, { passive: true });
   document.addEventListener('mouseleave', aim);
