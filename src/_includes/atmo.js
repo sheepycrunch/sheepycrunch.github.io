@@ -78,15 +78,16 @@
   let animId = 0,
     lastTick = 0,
     t0 = performance.now();
+  window.__seaT0 = t0;
 
-  // Shared 3D perspective sea-plane wave field (returns height & analytical normal slope).
+  // Shared 3D perspective sea-plane wave field (calm half-speed drift).
   // Used upright for Home's 3D sea floor AND vertically flipped for Underwater's 3D ceiling!
   function waveSample(wx, wz, t) {
     // 4 non-orthogonal traveling wave trains so perspective tiles never form rigid stripes.
-    const p1 = wx * 0.58 + wz * 1.12 - t * 1.75;
-    const p2 = wx * -0.84 + wz * 1.78 + t * 2.15;
-    const p3 = wx * 1.48 + wz * 2.85 - t * 2.95;
-    const p4 = wx * -2.15 + wz * 4.15 + t * 3.55;
+    const p1 = wx * 0.58 + wz * 1.12 - t * 0.875;
+    const p2 = wx * -0.84 + wz * 1.78 + t * 1.075;
+    const p3 = wx * 1.48 + wz * 2.85 - t * 1.475;
+    const p4 = wx * -2.15 + wz * 4.15 + t * 1.775;
     const c1 = cos(p1),
       c2 = cos(p2),
       c3 = cos(p3),
@@ -130,7 +131,7 @@
     canvas.height = H;
     img = ctx.createImageData(W, H);
     data = img.data;
-    hy = 0.71;
+    hy = 0.73;
 
     if (subpage) {
       skyR = skyG = skyB = null;
@@ -261,9 +262,9 @@
     const lx = lx0 * lInv,
       ly = ly0 * lInv,
       lz = lz0 * lInv;
-    // Flowing current velocity on the 3D ocean plane.
-    const flowX = t * 1.95;
-    const flowZ = t * 0.9;
+    // Flowing current velocity on the 3D ocean plane (calm half-speed flow).
+    const flowX = t * 0.975;
+    const flowZ = t * 0.45;
     // Horizon mist color (matches backlit Ethereal sky horizon).
     const hR = dark ? 30 : 218,
       hG = dark ? 48 : 228,
@@ -395,8 +396,8 @@
     const focal = H * 0.92;
     const camH = 2.55;
     const halfW = W * 0.5;
-    const flowX = t * 1.95;
-    const flowZ = t * 0.9;
+    const flowX = t * 0.975;
+    const flowZ = t * 0.45;
     const lx0 = (ox - 0.5) * 1.4,
       ly0 = 0.34,
       lz0 = 1.0;
@@ -432,13 +433,13 @@
 
         // Slanted volumetric underwater god-rays streaming down from the overhead 3D water surface.
         const rayU = (u - ox) * asp - v * 0.24;
-        const rayA = sin(rayU * 11.2 - t * 0.52 + sin(rayU * 4.1 + t * 0.24) * 1.15) * 0.5 + 0.5;
-        const rayB = sin(rayU * 18.5 + t * 0.36 - v * 2.0) * 0.5 + 0.5;
+        const rayA = sin(rayU * 11.2 - t * 0.26 + sin(rayU * 4.1 + t * 0.12) * 1.15) * 0.5 + 0.5;
+        const rayB = sin(rayU * 18.5 + t * 0.18 - v * 2.0) * 0.5 + 0.5;
         const shaft = smooth(0.55, 0.96, rayA * 0.65 + rayB * 0.35) * rayDepth * exp(-(rayU * rayU) * 1.05);
 
         // Deep underwater ambient body + subtle submerged caustic glow.
-        const cw1 = sin(u * 12.0 * asp - t * 0.62 + v * 6.0) * 0.5 + 0.5;
-        const cw2 = sin(u * 17.5 * asp + t * 0.48 - v * 8.2) * 0.5 + 0.5;
+        const cw1 = sin(u * 12.0 * asp - t * 0.31 + v * 6.0) * 0.5 + 0.5;
+        const cw2 = sin(u * 17.5 * asp + t * 0.24 - v * 8.2) * 0.5 + 0.5;
         const caustic = smooth(0.74, 0.98, cw1 * 0.55 + cw2 * 0.45) * (0.55 - 0.3 * depthT);
 
         let br, bg, bb;

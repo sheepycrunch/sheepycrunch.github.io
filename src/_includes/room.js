@@ -16,6 +16,7 @@
   const ahead = room.querySelector('.cord.ahead');
   const ctxB = behind?.getContext('2d');
   const ctxA = ahead?.getContext('2d');
+  const ctxMon = canvas?.getContext('2d');
   if (!ctxB || !ctxA) return;
 
   const root = document.documentElement;
@@ -39,10 +40,16 @@
     snapTimer = 0,
     rawPull = 0;
 
-  // Post-snap sea drop / splash / sink state.
+  // Post-snap sea drop / splash / sink / delayed stub retraction state.
   let falling = false,
     splashed = false,
+    bubbled = false,
+    splashAt = 0,
     sunk = false,
+    stubRetractAt = 0,
+    stubOrigSeg = 0,
+    stubRemain = 1,
+    stubGone = false,
     fallVx = 0,
     fallVy = 0,
     fallRot = 0,
@@ -61,13 +68,12 @@
     clearTimeout(snapTimer);
     snapTimer = 0;
     jx = jy = 0;
-    root.style.setProperty('--strain', '0');
     canvas.tremble?.(0, 0);
     canvas.stopPlea?.();
     applyTransform();
   }
 
-  // ---- dragging & max-distance rubbery resistance ---------------------------
+  // ---- dragging constrained strictly by real max cord length ----------------
 
   function place(nx, ny, fromDrag) {
     if (falling || sunk) return;
@@ -78,25 +84,32 @@
     // Keep part of the casing within viewport bounds.
     let bx = max(m.left + 24 - cx, min(m.right - 24 - cx, nx));
     let by = max(m.top + 24 - cy, min(m.bottom - 24 - cy, ny));
-    rawPull = hypot(bx, by);
 
     if (!cut && geo) {
-      const md = geo.snap;
-      if (rawPull > md) {
-        // Strong rubbery resistance past maxDist: asymptotically caps at md + ~18px.
-        const ex = rawPull - md;
-        const resist = md + (22 * ex) / (ex + 95);
-        const sc = resist / rawPull;
-        bx *= sc;
-        by *= sc;
+      // Measure true physical cord length from wall hole center to the CRT rear power port.
+      const cdx = geo.plugBase.x + bx - geo.hole.x;
+      const cdy = geo.plugBase.y + by - geo.hole.y;
+      const cordDist = hypot(cdx, cdy);
+      rawPull = cordDist;
+      const maxLen = geo.maxCord;
+      if (cordDist > maxLen) {
+        // Hard taut cable ceiling: caps tightly at maxCord + <=4px elastic shudder so
+        // max pull distance is strictly governed by cord length and never touches the sea.
+        const ex = cordDist - maxLen;
+        const clamped = maxLen + (4 * ex) / (ex + 45);
+        const sc = clamped / cordDist;
+        bx = geo.hole.x + cdx * sc - geo.plugBase.x;
+        by = geo.hole.y + cdy * sc - geo.plugBase.y;
       }
       if (fromDrag && grab) {
-        if (rawPull >= md) {
+        if (cordDist >= maxLen - 1) {
           if (strainState === 'idle') beginStrain();
-        } else if (rawPull < md - 12 && strainState !== 'idle') {
+        } else if (cordDist < maxLen - 14 && strainState !== 'idle') {
           cancelStrain();
         }
       }
+    } else {
+      rawPull = hypot(bx, by);
     }
 
     canvas.sway?.((bx - x) / s.width, (by - y) / s.height);
@@ -122,7 +135,7 @@
       wake();
     };
     if (canvas.plea) canvas.plea(arm);
-    else arm(5586);
+    else arm(4694);
     wake();
   }
 
@@ -191,7 +204,7 @@
     fallVx = stale ? dir * 68 : max(-260, min(260, lastDragVx * 0.25 + dir * 58));
     fallVy = -95;
     fallRot = 0;
-    fallSpin = dir * (5.8 + random() * 2.4);
+    fallSpin = dir * (8.7 + random() * 3.6);
     canvas.style.transformOrigin = '50% 50%';
     wake();
   }
@@ -272,15 +285,25 @@
   function measure() {
     const m = room.getBoundingClientRect(),
       s = stage.getBoundingClientRect(),
-      port = canvas.port || { x: 160, y: 180 };
+      port = canvas.port || { x: 160, y: 152 };
     syncBuffers(m.width, m.height, s.width);
-    const idealSnap = s.width * 0.645;
-    const maxReach = hypot(max(120, m.width * 0.5 - 24), max(120, m.height * 0.5 - 24)) * 0.86;
     const hr = holeEl?.getBoundingClientRect();
     const hole =
       hr && hr.width > 0
         ? { x: hr.left + hr.width * 0.5 - m.left, y: hr.top + hr.height * 0.5 - m.top }
         : { x: s.left - m.left + s.width * HOME_X, y: s.top - m.top + s.height * HOME_Y };
+    const plugBase = {
+      x: s.left - m.left + (port.x / 320) * s.width,
+      y: s.top - m.top + (port.y / 240) * s.height,
+    };
+    const waterY = m.height * 0.8;
+    // Cap max cord length so pulling straight down NEVER lets the CRT or twintails touch
+    // the ocean (even as cordPull tilts the rear port upward), while sideways pull still
+    // cleanly exposes the wall hole behind the CRT.
+    const monBottomRest = s.top - m.top + s.height * 0.785;
+    const seaSafeCord = max(s.width * 0.2, m.height * 0.72 - monBottomRest + 4);
+    const maxReach = hypot(max(120, m.width * 0.5 - 24), max(120, m.height * 0.5 - 24)) * 0.84;
+    const maxCord = min(s.width * 0.27, seaSafeCord, maxReach);
     geo = {
       w: s.width,
       sh: s.height,
@@ -290,14 +313,34 @@
       mTop: m.top,
       mw: m.width,
       mh: m.height,
-      waterY: m.height * 0.77,
+      waterY,
       hole,
+      plugBase,
       plug: {
-        x: s.left - m.left + x + jx + (port.x / 320) * s.width,
-        y: s.top - m.top + y + jy + (port.y / 240) * s.height,
+        x: plugBase.x + x + jx,
+        y: plugBase.y + y + jy,
       },
-      snap: min(idealSnap, max(s.width * 0.5, maxReach)),
+      maxCord,
+      snap: maxCord,
     };
+  }
+
+  // Exact 3D sea-plane surface height at screen X, synced to atmo.js half-speed waves.
+  function seaWaveY(sx, now) {
+    const t = (now - (window.__seaT0 || 0)) * 0.001;
+    const hy = geo.mh * 0.73;
+    const focal = geo.mh * 0.92;
+    const dy = max(8, geo.waterY - hy);
+    const zW = 2.55 / (dy / focal);
+    const xW = ((sx - geo.mw * 0.5) / focal) * zW;
+    const wx = xW - t * 0.975;
+    const wz = zW - t * 0.45;
+    const crest =
+      sin(wx * 0.58 + wz * 1.12 - t * 0.875) * 0.34 +
+      sin(wx * -0.84 + wz * 1.78 + t * 1.075) * 0.28 +
+      sin(wx * 1.48 + wz * 2.85 - t * 1.475) * 0.22 +
+      sin(wx * -2.15 + wz * 4.15 + t * 1.775) * 0.16;
+    return geo.waterY + crest * 5.2 + sin(sx * 0.05 - t * 1.9) * 1.4;
   }
 
   function lay() {
@@ -312,7 +355,7 @@
   }
 
   function step(h, now) {
-    const { hole, plug, snap, w, waterY } = geo;
+    const { hole, maxCord, w, waterY } = geo;
 
     // 1. Gentle spring reel-back when released while still connected.
     if (!cut && !grab) {
@@ -338,34 +381,49 @@
       }
     }
 
-    // 2. Trembling, CRT static crackle & escalating red danger screen while at max-distance strain.
+    // 1b. Enforce hard cord ceiling even as 3D CRT pose rotation shifts the rear plug.
+    if (!cut && grab) {
+      const cdx = geo.plugBase.x + x - hole.x;
+      const cdy = geo.plugBase.y + y - hole.y;
+      const cd = hypot(cdx, cdy);
+      if (cd > maxCord + 4) {
+        const sc = (maxCord + 4) / cd;
+        x = hole.x + cdx * sc - geo.plugBase.x;
+        y = hole.y + cdy * sc - geo.plugBase.y;
+        applyTransform();
+        measure();
+      }
+    }
+
+    // 2. Trembling & CRT face RF static crackle while at max-cord strain (no red screen).
+    let strainProg = 0;
     if (strainState !== 'idle' && !cut && grab) {
-      const prog =
+      strainProg =
         strainState === 'counting' && snapDue > strainStart
           ? max(0, min(1, (now - strainStart) / (snapDue - strainStart)))
           : 0.08;
-      const amp = 3.8 + prog * 4.8;
+      const amp = 3.8 + strainProg * 4.8;
       jx = (random() - 0.5) * amp;
       jy = (random() - 0.5) * amp;
       applyTransform();
-      root.style.setProperty('--strain', prog.toFixed(3));
-      canvas.tremble?.(0.45 + prog * 0.55, prog);
-      canvas.setStrainGain?.(prog);
+      canvas.tremble?.(0.45 + strainProg * 0.55, strainProg);
+      canvas.setStrainGain?.(strainProg);
       measure();
     } else if (jx || jy) {
       jx = jy = 0;
       applyTransform();
-      root.style.setProperty('--strain', '0');
       canvas.tremble?.(0, 0);
     }
 
     // 2b. Apply physical cord-tension torque angle whenever pulled away from the wall hole.
     if (!cut && !falling && !sunk) {
-      const pullDist = hypot(x, y);
-      if (pullDist > 4) {
-        const baseT = max(0, min(1, (pullDist - snap * 0.1) / (snap * 0.9)));
+      const cdx = geo.plug.x - hole.x,
+        cdy = geo.plug.y - hole.y,
+        cd = hypot(cdx, cdy);
+      if (cd > 6) {
+        const baseT = max(0, min(1, (cd - maxCord * 0.14) / (maxCord * 0.86)));
         const tension = strainState !== 'idle' ? 1 : baseT * baseT * (3 - 2 * baseT);
-        canvas.cordPull?.(-x / pullDist, -y / pullDist, tension);
+        canvas.cordPull?.(-cdx / cd, -cdy / cd, tension);
       } else {
         canvas.cordPull?.(0, 0, 0);
       }
@@ -373,22 +431,27 @@
       canvas.cordPull?.(0, 0, 0);
     }
 
-    // 3. Post-snap gravity drop -> "풍덩!" sea splash -> sink & disappear.
+    // 3. Post-snap gravity drop -> 3D sea-plane intersection & "풍덩!" splash -> bubbles -> sink.
     if (falling && !sunk) {
       const monBottom = geo.sTop - geo.mTop + y + geo.sh * 0.78;
       const inWater = monBottom >= waterY;
       if (inWater && !splashed) {
         splashed = true;
+        splashAt = now;
         const splashX = geo.sLeft - geo.mLeft + x + geo.w * HOME_X;
         spawnSplash(splashX, waterY);
         canvas.dispatchEvent(new Event('splash'));
+      }
+      if (splashed && !bubbled && now - splashAt >= 150) {
+        bubbled = true;
+        canvas.dispatchEvent(new Event('bubble'));
       }
       if (!inWater) {
         fallVy += 1380 * h;
         fallVx *= 0.992;
       } else {
-        // Water drag slows the plunge into a steady serene sink.
-        fallVy += (145 - fallVy) * min(1, h * 5.2);
+        // Water drag slows the plunge into a steady sink timed with the underwater bubble SFX.
+        fallVy += (182 - fallVy) * min(1, h * 5.2);
         fallVx *= 0.94;
         fallSpin *= 0.96;
       }
@@ -397,47 +460,88 @@
       fallRot += fallSpin * h;
       applyTransform();
       canvas.style.rotate = fallRot.toFixed(4) + 'rad';
-      const clipB = max(0, geo.sTop - geo.mTop + y + geo.sh - waterY);
-      if (clipB > 0) panel.style.clipPath = `inset(-120px -120px ${clipB.toFixed(1)}px -120px)`;
+      // Live 17-point wavy 3D ocean-plane polygon clip (follows the moving 3D waves in atmo.js!).
+      if (geo.sTop - geo.mTop + y + geo.sh * 0.9 >= waterY - 14) {
+        const panelLeft = geo.sLeft - geo.mLeft + x;
+        const panelTop = geo.sTop - geo.mTop + y;
+        const pad = 160;
+        const steps = 16;
+        const poly = [`${-pad}px ${-pad}px`, `${(geo.w + pad).toFixed(1)}px ${-pad}px`];
+        for (let i = steps; i >= 0; i--) {
+          const lx = -pad + ((geo.w + pad * 2) * i) / steps;
+          const wy = seaWaveY(panelLeft + lx, now) - panelTop;
+          poly.push(`${lx.toFixed(1)}px ${max(-pad, wy).toFixed(1)}px`);
+        }
+        panel.style.clipPath = `polygon(${poly.join(',')})`;
+      }
       measure();
-      // Fully submerged below the water surface -> hide CRT (keeping .stage height intact!)
-      // and drop the sunken cord tail, leaving only the exposed wall hole & short stub.
-      if (geo.sTop - geo.mTop + y + geo.sh * 0.14 > waterY) {
+      // Fully submerged & underwater refracted ghost dissolved -> hide CRT and arm 1s stub retract!
+      if (geo.sTop - geo.mTop + y + geo.sh * 0.08 > waterY + 26 * unit) {
         sunk = true;
         falling = false;
         panel.style.visibility = 'hidden';
         panel.setAttribute('aria-hidden', 'true');
         if (ropes.length > 1) ropes = [ropes[0]];
+        stubRetractAt = now + 1000;
+        stubOrigSeg = ropes[0]?.seg || 0;
+        stubRemain = 1;
+        stubGone = false;
       }
     }
 
-    // 4. Verlet cable dynamics (retractable while connected; dangling stubs when cut).
-    const pull = hypot(x, y);
-    if (!cut) {
-      const span = hypot(geo.plug.x - hole.x, geo.plug.y - hole.y);
-      const taut = max(0, min(1, (pull - snap * 0.62) / (snap * 0.38)));
-      const k = taut * taut * (3 - 2 * taut);
-      // Zero hanging loop at rest; pays out gracefully with slight catenary as dragged.
-      const slack = min(w * 0.085, pull * 0.14) * (1 - k);
-      ropes[0].seg = max(0.4, span + slack) / (N - 1);
-      ropes[0].strain = strainState !== 'idle' ? 1 : k;
+    // 3b. 1.0s after CRT disappears into the sea, slowly reel the dangling cut stub into the hole.
+    if (cut && sunk && !stubGone && ropes[0]) {
+      if (now >= stubRetractAt) {
+        const p = min(1, (now - stubRetractAt) / 2100);
+        const ease = p * p * (3 - 2 * p);
+        stubRemain = 1 - ease;
+        ropes[0].seg = stubOrigSeg * stubRemain;
+        const pullK = min(1, h * (2.2 + 9.5 * ease));
+        for (let i = 1; i < ropes[0].points.length; i++) {
+          const q = ropes[0].points[i];
+          q.x += (hole.x - q.x) * pullK;
+          q.y += (hole.y - q.y) * pullK;
+          q.ox += (hole.x - q.ox) * pullK;
+          q.oy += (hole.y - q.oy) * pullK;
+        }
+        if (p >= 1) {
+          stubRemain = 0;
+          stubGone = true;
+          ropes = [];
+        }
+      }
     }
 
+    // 4. Verlet cable dynamics (razor-taut at max length; drooping stubs when cut).
+    let span = 0,
+      taut = 0;
+    if (!cut && ropes[0]) {
+      span = hypot(geo.plug.x - hole.x, geo.plug.y - hole.y);
+      taut = smoothstep(0.55, 0.96, span / maxCord);
+      // Zero hanging loop at rest; gentle catenary mid-drag; ZERO slack at full stretch!
+      const slack = min(w * 0.055, span * 0.1) * (1 - taut);
+      ropes[0].seg = max(0.4, min(maxCord, span + slack)) / (N - 1);
+      ropes[0].strain = strainState !== 'idle' ? 1 : taut;
+    }
+
+    const retractingStub = cut && sunk && !stubGone && now >= stubRetractAt;
     for (const rope of ropes) {
       const p = rope.points;
-      const vib = !cut && strainState !== 'idle' ? 1.35 : 0;
+      const isLive = !cut && rope === ropes[0];
+      const grav = isLive ? 1850 * (1 - taut * 0.985) : retractingStub ? 1850 * stubRemain : 1850;
+      const damp = retractingStub ? 0.9 : 0.982;
       for (let i = 0; i < p.length; i++) {
         const q = p[i];
-        const vx = (q.x - q.ox) * 0.982,
-          vy = (q.y - q.oy) * 0.982;
+        const vx = (q.x - q.ox) * damp,
+          vy = (q.y - q.oy) * damp;
         q.ox = q.x;
         q.oy = q.y;
-        q.x += vx + (vib && i > 1 && i < p.length - 2 ? (random() - 0.5) * vib : 0);
-        q.y += vy + 1850 * h * h + (vib && i > 1 && i < p.length - 2 ? (random() - 0.5) * vib : 0);
+        q.x += vx;
+        q.y += vy + grav * h * h;
       }
       const first = rope.a && (rope.a === 'hole' ? hole : geo.plug),
         final = rope.b && (rope.b === 'hole' ? hole : geo.plug);
-      for (let pass = 0; pass < 14; pass++) {
+      for (let pass = 0; pass < 16; pass++) {
         if (first) (p[0].x = first.x), (p[0].y = first.y);
         if (final) (p[p.length - 1].x = final.x), (p[p.length - 1].y = final.y);
         for (let i = 1; i < p.length; i++) {
@@ -452,6 +556,26 @@
           const share = fixedA || fixedB ? 1 : 0.5;
           if (!fixedA) (a.x += dx * over * share), (a.y += dy * over * share);
           if (!fixedB) (b.x -= dx * over * share), (b.y -= dy * over * share);
+        }
+      }
+      // Pull interior nodes onto the dead-straight taut line hole -> plug as cord approaches max length,
+      // adding only subtle perpendicular guitar-string tremor while straining!
+      if (isLive && (taut > 0.72 || strainState !== 'idle')) {
+        const lineK = strainState !== 'idle' || span >= maxCord - 2 ? 1 : smoothstep(0.72, 0.98, taut);
+        const dx = geo.plug.x - hole.x,
+          dy = geo.plug.y - hole.y,
+          len = hypot(dx, dy) || 1;
+        const nx = -dy / len,
+          ny = dx / len;
+        const vibAmp = strainState !== 'idle' ? 0.8 + strainProg * 1.15 : 0;
+        for (let i = 1; i < p.length - 1; i++) {
+          const frac = i / (p.length - 1);
+          const vib = vibAmp ? (random() - 0.5) * 2 * vibAmp * sin(frac * PI) : 0;
+          const tx = hole.x + dx * frac + nx * vib;
+          const ty = hole.y + dy * frac + ny * vib;
+          p[i].x += (tx - p[i].x) * lineK;
+          p[i].y += (ty - p[i].y) * lineK;
+          if (lineK >= 0.99) (p[i].ox = p[i].x), (p[i].oy = p[i].y);
         }
       }
     }
@@ -474,13 +598,12 @@
     dragged = false;
     panel.classList.remove('dragging');
     applyTransform();
-    root.style.setProperty('--strain', '0');
     canvas.tremble?.(0, 0);
     canvas.cordPull?.(0, 0, 0);
 
     const p = ropes[0].points,
-      at = 8,
-      seg = (geo.w * 0.42) / (N - 1),
+      at = 10,
+      seg = (geo.maxCord * 1.05) / (N - 1),
       where = p[at];
     ropes = [
       { points: p.slice(0, at), a: 'hole', b: null, seg, strain: 0 },
@@ -689,9 +812,9 @@
         const ang = atan2(dy, dx);
         const wob = 0.005 * sin(ang * 7 + 0.6) + 0.004 * cos(ang * 11 - 1.2);
         const rr = r + wob;
-        const outer = Math.exp(-(((rr - 0.79) / 0.09) ** 2));
-        const inner = Math.exp(-(((rr - 0.5) / 0.08) ** 2)) * 0.45;
-        const sheen = Math.exp(-(((rr - 0.65) / 0.21) ** 2)) * 0.13;
+        const outer = Math.exp(-(((rr - 0.79) / 0.11) ** 2));
+        const inner = Math.exp(-(((rr - 0.5) / 0.095) ** 2)) * 0.48;
+        const sheen = Math.exp(-(((rr - 0.65) / 0.22) ** 2)) * 0.14;
         const mod = 0.88 + 0.12 * sin(ang * 6 + rr * 14) + 0.08 * (ootNoise(px * 0.24, py * 0.24, 71) - 0.5);
         const edge = smoothstep(0.97, 0.89, r);
         const val = max(0, min(1, (outer + inner + sheen) * mod)) * edge;
@@ -838,62 +961,79 @@
     }
   }
 
-  // Render an open-ended inverted truncated cone (frustum) shell in 3D:
-  // narrow open ring at bottom -> flaring ~2x wide open top rim, animated with the
-  // OpenCV-measured parabolic ballistic arc: rapid upward+outward launch (p=0..0.52),
-  // then gravity fall-back into the sea (p=0.52..1.0) while expanding radially & breaking up!
+  // Render an open-ended inverted truncated cone (frustum) shell rising STRICTLY
+  // PERPENDICULAR (+Y normal) from the horizontal Y=0 3D sea plane, projected with
+  // the exact perspective camera from atmo.js (camH=2.55, focal=0.92*ch, horizon=0.73*ch).
   function drawInvertedFrustum(buf, cone, t, cx, wy, prim, env, layer, seed) {
     const ct = t - cone.delay;
     if (ct < 0 || ct >= cone.dur) return false;
     const p = ct / cone.dur; // 0..1
     const rEase = 1 - Math.pow(1 - p, 1.55);
-    const rBot = cone.rBot0 + (cone.rBot1 - cone.rBot0) * rEase;
-    const rTop = cone.rTop0 + (cone.rTop1 - cone.rTop0) * rEase;
+    const rBotPx = cone.rBot0 + (cone.rBot1 - cone.rBot0) * rEase;
+    const rTopPx = cone.rTop0 + (cone.rTop1 - cone.rTop0) * rEase;
 
     const rise = sin(min(1, p * 1.04) * PI * 0.94);
     const fallSink = smoothstep(0.48, 1.0, p) * cone.sinkDrop;
-    const yBot3D = -fallSink;
-    const yTop3D = max(yBot3D + 6, cone.hPeak * (0.14 + 0.86 * rise) - fallSink * 0.72);
-    const rMid = rBot + (rTop - rBot) * 0.56;
-    const yMid3D = yBot3D + (yTop3D - yBot3D) * 0.52;
+    const yBotPx = -fallSink;
+    const yTopPx = max(yBotPx + 6, cone.hPeak * (0.14 + 0.86 * rise) - fallSink * 0.72);
+    const rMidPx = rBotPx + (rTopPx - rBotPx) * 0.56;
+    const yMidPx = yBotPx + (yTopPx - yBotPx) * 0.52;
 
     const fadeIn = smoothstep(0, 0.09, p);
     const fadeOut = 1 - smoothstep(0.54, 1.0, p);
-    const aScale = cone.alpha * fadeIn * fadeOut * (layer === 'back' ? 0.8 : 1.0);
+    const aScale = cone.alpha * fadeIn * fadeOut * (layer === 'back' ? 0.82 : 1.0);
     if (aScale <= 0.02) return true;
     const erode = smoothstep(0.42, 0.96, p) * 165;
-    // Gentle interior UV flow along the wall (mesh-space feather keeps top rim ragged & organic!).
     const vScroll = 0.12 * sin(p * PI) - 0.14 * smoothstep(0.5, 1.0, p);
     const uOff = p * cone.uSpin;
 
     const usePrim = layer === 'back' ? prim.map((c) => round(c * 0.86)) : prim;
     const useEnv = layer === 'back' ? env.map((c) => round(c * 0.8)) : env;
 
-    const sinTilt = 0.24,
-      cosTilt = 0.97;
-    const proj = (ang, rad, y3, topWob) => {
-      // Subtle organic azimuthal undulation on the flared top rim so it reads as fluid, not a rigid cup.
+    // Exact 3D camera parameters shared with atmo.js's 3D horizontal sea plane.
+    const horizonV = ch * 0.73;
+    const focalV = ch * 0.92;
+    const halfWV = cw * 0.5;
+    const camH = 2.55;
+    const dySea = max(4, wy - horizonV);
+    const czW = camH / (dySea / focalV);
+    const cxW = (cx - halfWV) * (czW / focalV);
+    const worldPerPx = czW / focalV;
+    const maxRadW = czW * 0.62;
+
+    const rBotW = min(maxRadW, rBotPx * worldPerPx);
+    const rMidW = min(maxRadW, rMidPx * worldPerPx);
+    const rTopW = min(maxRadW, rTopPx * worldPerPx);
+    const yBotW = yBotPx * worldPerPx;
+    const yMidW = yMidPx * worldPerPx;
+    const yTopW = yTopPx * worldPerPx;
+
+    // Project (wx, wy, wz) where Y=0 is the 3D sea plane and +Y is strictly vertical (normal to sea).
+    const proj = (ang, radW, yW, topWob) => {
       const wMul = topWob ? 0.9 + 0.14 * sin(ang * 5 + cone.seed) + 0.08 * cos(ang * 8 - cone.seed) : 1;
       const hMul = topWob ? 0.88 + 0.18 * cos(ang * 4 + cone.seed * 0.7) + 0.08 * sin(ang * 7) : 1;
-      const wx = cos(ang) * rad * wMul;
-      const wz = sin(ang) * rad * wMul;
-      return [cx + wx, wy - y3 * hMul * cosTilt + wz * sinTilt];
+      const wx = cxW + cos(ang) * radW * wMul;
+      const wz = max(1.8, czW + sin(ang) * radW * wMul);
+      const wy3 = yW * hMul;
+      return [halfWV + (wx / wz) * focalV, horizonV + ((camH - wy3) / wz) * focalV];
     };
 
     const SEG = 20;
     const rings = [
-      [rTop, yTop3D, 0.0, true],
-      [rMid, yMid3D, 0.5, false],
-      [rBot, yBot3D, 1.0, false],
+      [rTopW, yTopW, 0.0, true],
+      [rMidW, yMidW, 0.5, false],
+      [rBotW, yBotW, 1.0, false],
     ];
     for (let i = 0; i < SEG; i++) {
       const a0 = (i / SEG) * PI * 2;
       const a1 = ((i + 1) / SEG) * PI * 2;
+      // +Z points away from camera toward horizon -> sin(ang) > 0 is FAR (back), sin(ang) < 0 is NEAR (front).
       const zMid = sin((a0 + a1) * 0.5);
-      if ((layer === 'back') !== (zMid < 0)) continue;
+      if ((layer === 'back') !== (zMid > 0)) continue;
       const u0 = (i / SEG) * 2 + uOff;
       const u1 = ((i + 1) / SEG) * 2 + uOff;
-      const clip = layer === 'back' ? wy + 1 : wy + max(0, zMid) * rBot * sinTilt + 3;
+      const wzBase = max(1.8, czW + zMid * rBotW);
+      const seaLineY = horizonV + (camH / wzBase) * focalV + 1.5;
       for (let b = 0; b < 2; b++) {
         const [rA, yA, vA, wA] = rings[b];
         const [rB, yB, vB, wB] = rings[b + 1];
@@ -901,30 +1041,53 @@
         const [x10, y10] = proj(a1, rA, yA, wA);
         const [x01, y01] = proj(a0, rB, yB, wB);
         const [x11, y11] = proj(a1, rB, yB, wB);
-        rasterSplashTri(buf, x00, y00, u0, vA, x10, y10, u1, vA, x11, y11, u1, vB, usePrim, useEnv, aScale, erode, vScroll, clip, seed);
-        rasterSplashTri(buf, x00, y00, u0, vA, x11, y11, u1, vB, x01, y01, u0, vB, usePrim, useEnv, aScale, erode, vScroll, clip, seed);
+        rasterSplashTri(buf, x00, y00, u0, vA, x10, y10, u1, vA, x11, y11, u1, vB, usePrim, useEnv, aScale, erode, vScroll, seaLineY, seed);
+        rasterSplashTri(buf, x00, y00, u0, vA, x11, y11, u1, vB, x01, y01, u0, vB, usePrim, useEnv, aScale, erode, vScroll, seaLineY, seed);
       }
     }
     return true;
   }
 
-  // Depth-split 64×64 I8 sea ripple:
-  // minY/maxY bounds place back semicircle (py < cy) behind the CRT (pixB) and
-  // front semicircle (py >= cy) cleanly in front of the waterline (pixA) — never over the CRT!
-  function blitOotRipple(buf, tex, cx, cy, rx, ry, prim, env, alphaScale, frameSeed, yMinBound, yMaxBound) {
-    const x0 = max(0, floor(cx - rx)),
-      x1 = min(cw - 1, ceil(cx + rx));
-    const y0 = max(yMinBound, max(0, floor(cy - ry))),
-      y1 = min(yMaxBound, min(ch - 1, ceil(cy + ry)));
-    if (x0 > x1 || y0 > y1) return;
-    const invRx = 0.5 / rx,
-      invRy = 0.5 / ry;
+  // True 3D perspective sea-plane ripple (lying flat on Y=0, perpendicular to the +Y splash):
+  // inverse-projects each pixel directly onto atmo.js's exact 3D ocean plane so near arcs widen
+  // and far arcs foreshorten into the horizon! Depth-split: wz > czW behind CRT, wz <= czW ahead.
+  function blitOotRipple(buf, tex, cx, cy, rxPx, prim, env, alphaScale, frameSeed, yMinBound, yMaxBound) {
+    const horizonV = ch * 0.73;
+    const focalV = ch * 0.92;
+    const halfWV = cw * 0.5;
+    const camH = 2.55;
+    const dySea = max(4, cy - horizonV);
+    const czW = camH / (dySea / focalV);
+    const cxW = (cx - halfWV) * (czW / focalV);
+    const rW = min(czW * 0.68, rxPx * (czW / focalV));
+    if (rW <= 0.1) return;
+
+    const zFar = czW + rW;
+    const zNear = max(2.2, czW - rW);
+    const yFar = horizonV + (camH / zFar) * focalV;
+    const yNear = horizonV + (camH / zNear) * focalV;
+    const y0 = max(yMinBound, max(ceil(horizonV + 1), floor(yFar)));
+    const y1 = min(yMaxBound, min(ch - 1, ceil(yNear)));
+    if (y0 > y1) return;
+
+    const inv2R = 0.5 / rW;
     for (let py = y0; py <= y1; py++) {
-      const v = (py + 0.5 - cy) * invRy + 0.5;
+      const ry = (py + 0.5 - horizonV) / focalV;
+      if (ry <= 0.002) continue;
+      const wz = camH / ry;
+      const v = (wz - czW) * inv2R + 0.5;
       if (v < 0 || v > 1) continue;
+      const zScale = wz / focalV;
+      // Exact horizontal screen span where |wx - cxW| <= rW on this scanline!
+      const sxMin = halfWV + ((cxW - rW) / wz) * focalV;
+      const sxMax = halfWV + ((cxW + rW) / wz) * focalV;
+      const x0 = max(0, floor(sxMin));
+      const x1 = min(cw - 1, ceil(sxMax));
+      if (x0 > x1) continue;
       const row = py * cw;
       for (let px = x0; px <= x1; px++) {
-        const u = (px + 0.5 - cx) * invRx + 0.5;
+        const wx = (px + 0.5 - halfWV) * zScale;
+        const u = (wx - cxW) * inv2R + 0.5;
         if (u < 0 || u > 1) continue;
         const i8 = sampleI8(tex, 64, 64, u, v, false);
         if (i8 < 3) continue;
@@ -1184,10 +1347,9 @@
       alive = true;
       const ease = 1 - Math.pow(0.8, rt * 20);
       const rx = rp.r + (rp.rMax - rp.r) * ease;
-      const ry = rx * 0.24;
       const prog = rt / rp.dur;
       const aScale = rp.alpha * (1 - prog * prog);
-      blitOotRipple(buf, ootRipple, rp.x, rp.y, rx, ry, ripPrim, ripEnv, aScale, seed20 + i * 31, yMin, yMax);
+      blitOotRipple(buf, ootRipple, rp.x, rp.y, rx, ripPrim, ripEnv, aScale, seed20 + i * 31, yMin, yMax);
     }
 
     // 2. 3D open-ended inverted frustums (outer wide crown + inner rising crown).
@@ -1210,11 +1372,104 @@
     return alive;
   }
 
+  // Pixel-exact 3D ocean-plane intersection meniscus foam + refracted underwater CRT submersion.
+  // Renders right on .cord.ahead (pixA) BEFORE the front OoT water crown so the CRT visibly
+  // slices into the 3D sea plane with foaming surface contact and depth-absorbed underwater fade!
+  function drawWaterIntersection(buf, now, dark) {
+    if (!falling || sunk || !ctxMon) return false;
+    if (geo.sTop - geo.mTop + y + geo.sh * 0.9 < geo.waterY - 14) return false;
+    let monData;
+    try {
+      monData = ctxMon.getImageData(0, 0, 320, 240).data;
+    } catch {
+      return false;
+    }
+    const panelLeft = geo.sLeft - geo.mLeft + x;
+    const panelTop = geo.sTop - geo.mTop + y;
+    const cxCss = panelLeft + geo.w * 0.5;
+    const cyCss = panelTop + geo.sh * 0.5;
+    const rCss = hypot(geo.w * 0.44, geo.sh * 0.46);
+    const px0 = max(0, floor((cxCss - rCss) / unit));
+    const px1 = min(cw - 1, ceil((cxCss + rCss) / unit));
+    const py0 = max(0, floor((geo.waterY - 16) / unit));
+    const py1 = min(ch - 1, ceil((geo.waterY + 32 * unit) / unit));
+    if (px0 > px1 || py0 > py1) return false;
+
+    const cR = cos(fallRot),
+      sR = sin(fallRot);
+    const invW = 320 / geo.w,
+      invH = 240 / geo.sh;
+    const t = (now - (window.__seaT0 || 0)) * 0.001;
+    const seed20 = floor(t * 20) + 17;
+    const bright = dark ? 0.93 : 1.05;
+    const wR = dark ? 18 : 74,
+      wG = dark ? 42 : 144,
+      wB = dark ? 74 : 186;
+    const fR = dark ? 190 : 246,
+      fG = dark ? 224 : 254,
+      fB = dark ? 250 : 255;
+
+    let drew = false;
+    for (let px = px0; px <= px1; px++) {
+      const sx = (px + 0.5) * unit;
+      const wyCss = seaWaveY(sx, now);
+      const yMinPx = max(py0, floor((wyCss - 4.5 * unit) / unit));
+      const yMaxPx = min(py1, ceil((wyCss + 28 * unit) / unit));
+      for (let py = yMinPx; py <= yMaxPx; py++) {
+        const sy = (py + 0.5) * unit;
+        const depV = (sy - wyCss) / unit; // 0 = exact 3D ocean surface, >0 = submerged
+        // Horizontal wave refraction below the ocean plane.
+        const refr = depV > 0 ? sin(py * 0.55 + t * 4.2 + px * 0.14) * min(2.0, depV * 0.14) * unit : 0;
+        const dx = sx + refr - cxCss;
+        const dy = sy - cyCss;
+        const lx = dx * cR + dy * sR;
+        const ly = -dx * sR + dy * cR;
+        const mx = floor(lx * invW + 160);
+        const my = floor(ly * invH + 120);
+        if (mx < 0 || mx >= 320 || my < 0 || my >= 240) continue;
+        const mi = (my * 320 + mx) << 2;
+        if (monData[mi + 3] < 120) continue;
+
+        const outIdx = py * cw + px;
+        // 1. Submerged CRT body just beneath the 3D ocean plane (turquoise depth absorption).
+        if (depV > 0 && depV < 27) {
+          const vis = Math.exp(-depV / 10.5) * (1 - depV / 27) * 0.66;
+          if (vis > 0.02) {
+            const mix = min(0.84, 0.34 + depV * 0.024);
+            const mr = min(255, monData[mi] * bright);
+            const mg = min(255, monData[mi + 1] * bright);
+            const mb = min(255, monData[mi + 2] * bright);
+            const rr = round(mr * (1 - mix) + wR * mix);
+            const gg = round(mg * (1 - mix) + wG * mix);
+            const bb = round(mb * (1 - mix) + wB * mix);
+            blendOver(buf, outIdx, rr, gg, bb, round(vis * 255));
+            drew = true;
+          }
+        }
+        // 2. Frothy waterline meniscus collar right where the solid CRT pierces the waves.
+        const ad = abs(depV);
+        if (ad <= 2.65) {
+          const n = 0.66 + 0.34 * ootHash(px, py, seed20);
+          const foam = max(0, 1 - ad / 2.7) * n;
+          if (foam > 0.08) {
+            blendOver(buf, outIdx, fR, fG, fB, round(min(1, foam) * 246));
+            drew = true;
+          }
+        } else if (depV < -2.65 && depV >= -4.2) {
+          // Subtle dark wet water-line lip right above the foam collar.
+          blendOver(buf, outIdx, wR, wG, wB, 62);
+          drew = true;
+        }
+      }
+    }
+    return drew;
+  }
+
   function draw(now = performance.now()) {
     const dark = root.dataset.mode === 'dark';
     const pull = hypot(x, y);
-    // Retracted completely out of sight behind the CRT when at rest (no hanging loop!).
-    const hideAtRest = !cut && !grab && pull < 3.5 && !canvas.port?.rear && !splashFx;
+    // Retracted completely out of sight behind the CRT when at rest (or after stub vanished).
+    const hideAtRest = (!cut && !grab && pull < 3.5 && !canvas.port?.rear && !splashFx) || (cut && stubGone && !splashFx && !sparkFx);
     const waterClipV = falling || sunk ? geo.waterY / unit : 1e9;
 
     if (hideAtRest) {
@@ -1229,9 +1484,9 @@
         const clip = rope.b === 'plug' ? waterClipV : 1e9;
         drawRope(pixB, rope.points, rope.strain, rope.b === 'plug', dark, clip);
       }
-      if (cut) {
+      if (cut && !stubGone && ropes[0]) {
         const stub = ropes[0].points;
-        drawFray(pixB, stub[stub.length - 1], stub[stub.length - 2], dark);
+        if (stubRemain > 0.14) drawFray(pixB, stub[stub.length - 1], stub[stub.length - 2], dark);
         if (ropes[1]) drawFray(pixB, ropes[1].points[0], ropes[1].points[1], dark, waterClipV);
       }
       // Back half of ripples & back inner wall of 3D inverted frustum render BEHIND the CRT.
@@ -1242,10 +1497,12 @@
 
     const tail = ropes[ropes.length - 1];
     const showNear = !hideAtRest && !sunk && !!(canvas.port?.rear && tail?.b === 'plug');
-    const needAhead = showNear || !!sparkFx || !!splashFx;
+    const showWaterCut = falling && !sunk && geo.sTop - geo.mTop + y + geo.sh * 0.9 >= geo.waterY - 14;
+    const needAhead = showNear || showWaterCut || !!sparkFx || !!splashFx;
     if (needAhead) {
       pixA.fill(0);
       if (showNear) drawRope(pixA, tail.points.slice(-6), tail.strain, true, dark, waterClipV);
+      if (showWaterCut) drawWaterIntersection(pixA, now, dark);
       drawSparks(pixA, now);
       // Front half of ripples (below waterY) & front outer wall of 3D inverted frustum.
       drawSplashLayer(pixA, now, dark, 'front');
@@ -1258,7 +1515,7 @@
     }
   }
 
-  // Runs only while moving, reeling, straining, falling, or playing sparks/splash.
+  // Runs only while moving, reeling, straining, falling, retracting stub, or playing sparks/splash.
   function frame(now) {
     queued = false;
     const was = geo;
@@ -1278,6 +1535,7 @@
       (!cut && hypot(x, y) > 0.5) ||
       strainState !== 'idle' ||
       falling ||
+      (cut && sunk && !stubGone) ||
       !!sparkFx ||
       !!splashFx;
     still = active ? 0 : still + 1;

@@ -828,12 +828,11 @@
       right.vr += (Math.random() - 0.5) * 2.6 * shiver;
     }
 
-    // Escalating CRT crackling RF static ("치직 치지직") + progressive crimson danger screen tint!
+    // Escalating CRT crackling RF static ("치직 치지직") on the face (NO red tint!).
     if (shiver > 0.01 || strainProg > 0.01) {
       faceDirty = true;
       face.set(faceArt);
       const p = max(0.08, strainProg);
-      const pulse = 0.5 + 0.5 * sin(now * 0.036);
       const burst = Math.random() < 0.28 + p * 0.48;
       // Horizontal sync-tear & RF snow bands across the 128×96 CRT face.
       const bands = 2 + ((p * 6 + (burst ? 4 : 0)) | 0);
@@ -863,21 +862,8 @@
         const idx = (Math.random() * face.length) | 0;
         face[idx] = Math.random() > 0.42 ? 250 : 28;
       }
-      // Progressively redden the CRT screen phosphor LUT as snap approaches.
-      const red = min(1, 0.14 + p * 0.8 + pulse * 0.08 * p);
-      for (let i = 0; i < 256; i++) {
-        const orig = glassArt[i];
-        const r0 = orig & 255,
-          g0 = (orig >>> 8) & 255,
-          b0 = (orig >>> 16) & 255;
-        const rn = min(255, (r0 + red * (252 - r0) * 0.66) | 0);
-        const gn = max(0, (g0 * (1 - red * 0.72)) | 0);
-        const bn = max(0, (b0 * (1 - red * 0.8)) | 0);
-        glass[i] = 0xff000000 | (bn << 16) | (gn << 8) | rn;
-      }
     } else if (faceDirty) {
       face.set(faceArt);
-      glass.set(glassArt);
       faceDirty = false;
     }
 

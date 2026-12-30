@@ -265,7 +265,7 @@
       src.loopStart = start;
       src.loopEnd = start + dur;
       const g = ctx.createGain();
-      g.gain.value = 0.24;
+      g.gain.value = 0.11;
       src.connect(g);
       g.connect(master);
       strainSrc = src;
@@ -276,7 +276,7 @@
 
   canvas.setStrainGain = (prog) => {
     if (strainGainNode && audio) {
-      const level = 0.24 + max(0, min(1, prog || 0)) * 0.34;
+      const level = 0.11 + max(0, min(1, prog || 0)) * 0.13;
       strainGainNode.gain.setTargetAtTime(level, audio.currentTime, 0.04);
     }
   };
@@ -308,7 +308,7 @@
     if (boom) {
       stopVoice();
       stopStrainNoise();
-      playSfx('boom', 0.92);
+      playSfx('boom', 0.36);
       return;
     }
     try {
@@ -345,7 +345,7 @@
     const gen = ++reviveGen;
     clearTimeout(reviveTimer);
     pendingRevive = true;
-    playSfx('boot', 0.65);
+    playSfx('boot', 0.48);
     try {
       const ctx = await ensureAudio();
       stopVoice();
@@ -387,12 +387,16 @@
     }
   }
 
-  // Cord-pull plea voice + real TV/electrical crackling static loop underneath!
-  // Reports pleaSnap (4/5 through the sustained 'う~~~~') so room.js snaps mid-scream.
+  // Cord-pull plea voice + real TV/electrical crackling static loop (half volume).
+  // Smoothly ramps playbackRate 1.00x -> 1.38x (mean 1.19x) so snapSec hits the
+  // exact 4/5 point of the sustained 'う~~~~' while accelerating in panic!
   canvas.plea = async (onStarted) => {
     const gen = ++pleaGen;
     clicks++;
-    const snapMs = pleaSnap * 1000;
+    const r0 = 1.0,
+      r1 = 1.38;
+    const snapSec = pleaSnap / ((r0 + r1) * 0.5);
+    const snapMs = snapSec * 1000;
     if (life === 'unplugged') return;
     if (life !== 'alive') {
       onStarted?.(snapMs);
@@ -409,6 +413,9 @@
       stopVoice();
       const next = ctx.createBufferSource();
       next.buffer = buffer;
+      const nowA = ctx.currentTime;
+      next.playbackRate.setValueAtTime(r0, nowA);
+      next.playbackRate.linearRampToValueAtTime(r1, nowA + snapSec);
       pleaPlaying = true;
       next.onended = () => {
         if (voice === next) {
@@ -419,7 +426,7 @@
       };
       next.connect(master);
       voice = next;
-      next.start(0, ...pleaLine);
+      next.start(nowA, ...pleaLine);
       onStarted?.(snapMs);
     } catch {
       if (gen === pleaGen && life !== 'unplugged') onStarted?.(snapMs);
@@ -434,10 +441,14 @@
     scheduleSuspend();
   };
 
-  // Real recorded heavy-object water plunge SFX from sfx-library.
+  // Real recorded heavy-object water plunge & gentle underwater sinking bubbles SFX.
   canvas.addEventListener('splash', () => {
     if (navigator.userActivation?.hasBeenActive === false) return;
-    playSfx('splash', 0.95);
+    playSfx('splash', 0.62);
+  });
+  canvas.addEventListener('bubble', () => {
+    if (navigator.userActivation?.hasBeenActive === false) return;
+    playSfx('bubble', 0.26);
   });
 
   // Real recorded electrical arc zap SFX + permanent unplugged state on cord snap.
@@ -460,7 +471,7 @@
     button.setAttribute('aria-label', '전원이 끊긴 CRT 모니터');
     canvas.unplug?.();
     if (navigator.userActivation?.hasBeenActive === false) return;
-    playSfx('zap', 0.9);
+    playSfx('zap', 0.58);
   });
 
   // Each code packs one horizontal and one vertical pixel run (-4…4).
