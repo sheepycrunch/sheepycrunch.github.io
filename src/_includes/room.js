@@ -19,7 +19,7 @@
   if (!ctxB || !ctxA) return;
 
   const root = document.documentElement;
-  const { max, min, abs, hypot, random, cos, sin, sqrt, atan2, floor, ceil, PI } = Math;
+  const { max, min, abs, hypot, random, cos, sin, sqrt, atan2, floor, ceil, round, PI } = Math;
 
   // Where the casing rests inside the 320×240 frame, aligned with the raster hole.
   const HOME_X = 0.496,
@@ -494,51 +494,418 @@
   }
 
   function spawnSplash(px, py) {
+    ensureOotTextures();
     const vx0 = px / unit,
       vy0 = py / unit;
-    const drops = [];
-    // Fan of chunky splash globs + wide arcing droplets + fine spray.
-    for (let i = 0; i < 56; i++) {
-      const spread = (i / 55) * 2 - 1;
-      const angle = -PI * 0.5 + spread * 1.12 + (random() - 0.5) * 0.22;
-      const spd = (i < 18 ? 92 + random() * 72 : i < 38 ? 55 + random() * 64 : 30 + random() * 44) * (1 - abs(spread) * 0.2);
-      drops.push({
-        x: vx0 + spread * 34 + (random() - 0.5) * 12,
-        y: vy0 - 2 - random() * 4,
-        vx: cos(angle) * spd,
-        vy: sin(angle) * spd,
-        size: i < 14 ? 4 : i < 32 ? 3 : i < 46 ? 2 : 1,
-        life: 0.42 + random() * 0.54,
-        tint: i % 4,
-      });
-    }
-    const plumes = [
-      { dir: -1.15, h: 46, spread: 42, r0: 6.2, delay: 0 },
-      { dir: -0.58, h: 64, spread: 28, r0: 7.4, delay: 0.02 },
-      { dir: 0.05, h: 56, spread: 14, r0: 6.8, delay: 0.01 },
-      { dir: 0.62, h: 62, spread: 30, r0: 7.2, delay: 0.025 },
-      { dir: 1.18, h: 44, spread: 44, r0: 6.0, delay: 0 },
-    ];
-    splashFx = { x: vx0, y: vy0, t0: performance.now(), drops, plumes };
+    const now = performance.now();
+    // OpenCV-measured inverted open frustum water crown (top/bot ~2.0:1 flare, ~4.2x radial
+    // spread, 0.60s parabolic ballistic rise [0..52%] -> gravity plunge back into sea [52..100%])
+    // + 3 staggered 64×64 I8 sea ripples depth-split strictly behind/below the plunging CRT.
+    const baseScale = max(56, min(86, (geo.w * 0.245) / unit));
+    splashFx = {
+      x: vx0,
+      y: vy0,
+      t0: now,
+      scale: baseScale,
+      // Primary wide inverted frustum + secondary inner taller frustum (double-layer OoT plume).
+      cones: [
+        {
+          delay: 0,
+          dur: 0.62,
+          rBot0: baseScale * 0.36,
+          rBot1: baseScale * 1.18,
+          rTop0: baseScale * 0.75, // ~2.08x bottom ring (OpenCV measured 2.09x!)
+          rTop1: baseScale * 2.15,
+          hPeak: baseScale * 1.25,
+          sinkDrop: baseScale * 0.56,
+          uSpin: 0.1,
+          seed: 1,
+          alpha: 1.0,
+        },
+        {
+          delay: 0.08,
+          dur: 0.54,
+          rBot0: baseScale * 0.22,
+          rBot1: baseScale * 0.76,
+          rTop0: baseScale * 0.46,
+          rTop1: baseScale * 1.42,
+          hPeak: baseScale * 1.62,
+          sinkDrop: baseScale * 0.7,
+          uSpin: -0.14,
+          seed: 29,
+          alpha: 0.94,
+        },
+      ],
+      ripples: [
+        { x: vx0, y: vy0 + 1, delay: 0.04, dur: 1.5, r: baseScale * 0.54, rMax: baseScale * 2.65, alpha: 0.9 },
+        { x: vx0, y: vy0 + 1, delay: 0.22, dur: 1.45, r: baseScale * 0.42, rMax: baseScale * 2.18, alpha: 0.74 },
+        { x: vx0, y: vy0 + 1, delay: 0.42, dur: 1.4, r: baseScale * 0.32, rMax: baseScale * 1.74, alpha: 0.58 },
+      ],
+    };
   }
 
-  function fillDisc(buf, cx, cy, r, colHi, colMid, colLo, clipY = 1e9) {
-    const x0 = max(0, floor(cx - r)),
-      x1 = min(cw - 1, ceil(cx + r));
-    const y0 = max(0, floor(cy - r)),
-      y1 = min(min(ch - 1, floor(clipY)), ceil(cy + r));
-    const r2 = r * r;
-    for (let py = y0; py <= y1; py++) {
-      const dy = py + 0.5 - cy;
+  // ---- N64 I8 seamless splash-curtain (64×32) & ripple (64×64) textures -----
+
+  let ootCrown = null,
+    ootRipple = null;
+
+  function ootHash(x, y, z) {
+    let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 2147483647)) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  }
+  function ootNoise(x, y, z) {
+    const ix = floor(x),
+      iy = floor(y);
+    const fx = x - ix,
+      fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx),
+      uy = fy * fy * (3 - 2 * fy);
+    const a = ootHash(ix, iy, z),
+      b = ootHash(ix + 1, iy, z),
+      c = ootHash(ix, iy + 1, z),
+      d = ootHash(ix + 1, iy + 1, z);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+  // Horizontally periodic noise (wraps seamlessly over period px around the 360° cone).
+  function ootWrapNoise(x, y, px, z) {
+    const x0 = floor(x),
+      y0 = floor(y);
+    const fx = x - x0,
+      fy = y - y0;
+    const ux = fx * fx * (3 - 2 * fx),
+      uy = fy * fy * (3 - 2 * fy);
+    const ix0 = ((x0 % px) + px) % px,
+      ix1 = (ix0 + 1) % px;
+    const a = ootHash(ix0, y0, z),
+      b = ootHash(ix1, y0, z),
+      c = ootHash(ix0, y0 + 1, z),
+      d = ootHash(ix1, y0 + 1, z);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+  function ootWrapFbm(u, y, z) {
+    return (
+      ootWrapNoise(u * 8, y * 4, 8, z) * 0.52 +
+      ootWrapNoise(u * 16 + 3.1, y * 8 + 2.7, 16, z + 11) * 0.3 +
+      ootWrapNoise(u * 32 + 7.4, y * 16 + 5.3, 32, z + 23) * 0.18
+    );
+  }
+  function smoothstep(a, b, t) {
+    const u = max(0, min(1, (t - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  }
+
+  function ensureOotTextures() {
+    if (ootCrown) return;
+    // 1. Build 64×32 horizontally seamless I8 frothy water-crown curtain texture:
+    //    deep ragged liquid splash peaks & droplets along v=0..0.48 (STRICTLY 0 alpha at v=0!),
+    //    lacy foaming spray curtains in mid-body, soft waterline foam at v=0.8..1.0.
+    const CW = 64,
+      CH = 32;
+    ootCrown = new Uint8Array(CW * CH);
+    for (let py = 0; py < CH; py++) {
+      const v = (py + 0.5) / CH; // 0 = top open rim, 1 = waterline base
+      for (let px = 0; px < CW; px++) {
+        const u = (px + 0.5) / CW; // 0..1 wraps 360° seamlessly
+        const nBig = ootWrapFbm(u, v * 1.15, 3);
+        const nLace = ootWrapFbm(u + 0.23, v * 2.3 + 1.4, 19);
+        const nFine = ootWrapNoise(u * 32, v * 22, 32, 41);
+
+        // Deep dramatic ragged splash crown peaks & troughs (zero straight rim line!).
+        const peakWave =
+          0.34 +
+          0.2 * sin(u * PI * 2 * 3 + 0.5) +
+          0.14 * sin(u * PI * 2 * 5 - 1.2) +
+          0.09 * sin(u * PI * 2 * 8 + 2.1) +
+          (nBig - 0.5) * 0.28;
+        const crestV = max(0.09, min(0.68, peakWave));
+        const topMask = smoothstep(crestV - 0.05, crestV + 0.2, v);
+        // Hard-zero safety feather at v=0..0.06 and v=0.92..1.0 so mesh borders NEVER show!
+        const safeV = smoothstep(0.03, 0.11, v) * smoothstep(1.0, 0.9, v);
+
+        // Streaky aerated spray ribbons & lacy watery gaps inside the rising curtain.
+        const streaks = ootWrapNoise(u * 16, v * 3.0, 16, 61);
+        const lace = 0.22 + 0.78 * smoothstep(0.24, 0.78, nLace * 0.56 + streaks * 0.3 + nFine * 0.14);
+        // Bright frothy white foam ridge right along the ragged curling crest.
+        const lipDist = (v - (crestV + 0.09)) / 0.1;
+        const foamLip = Math.exp(-(lipDist * lipDist)) * (0.45 + 0.55 * nFine) * 0.68;
+        // Churning foamy waterline base collar.
+        const baseDist = (v - 0.84) / 0.13;
+        const baseFoam = Math.exp(-(baseDist * baseDist)) * (0.5 + 0.5 * nLace) * 0.78;
+        // Detached airborne spray droplets hovering above the ragged peaks.
+        let drops = 0;
+        if (v < crestV + 0.04 && v > 0.05) {
+          const dNoise = ootWrapNoise(u * 32, v * 26, 32, 89);
+          if (dNoise > 0.74) drops = smoothstep(0.74, 0.92, dNoise) * smoothstep(0.04, 0.12, v) * 0.95;
+        }
+
+        const body = topMask * (0.34 + 0.66 * nBig) * lace;
+        const raw = (body + foamLip + baseFoam) * safeV + drops * safeV;
+        const mapped = (raw / (0.52 + raw)) * 1.46;
+        ootCrown[py * CW + px] = round(max(0, min(1, mapped)) * 255);
+      }
+    }
+
+    // 2. Build 64×64 I8 concentric soft-ring water ripple texture (gEffWaterRippleTex style).
+    const RW = 64;
+    ootRipple = new Uint8Array(RW * RW);
+    for (let py = 0; py < RW; py++) {
+      const dy = (py + 0.5 - 32) / 31;
+      for (let px = 0; px < RW; px++) {
+        const dx = (px + 0.5 - 32) / 31;
+        const r = hypot(dx, dy);
+        if (r >= 0.97) continue;
+        const ang = atan2(dy, dx);
+        const wob = 0.005 * sin(ang * 7 + 0.6) + 0.004 * cos(ang * 11 - 1.2);
+        const rr = r + wob;
+        const outer = Math.exp(-(((rr - 0.79) / 0.09) ** 2));
+        const inner = Math.exp(-(((rr - 0.5) / 0.08) ** 2)) * 0.45;
+        const sheen = Math.exp(-(((rr - 0.65) / 0.21) ** 2)) * 0.13;
+        const mod = 0.88 + 0.12 * sin(ang * 6 + rr * 14) + 0.08 * (ootNoise(px * 0.24, py * 0.24, 71) - 0.5);
+        const edge = smoothstep(0.97, 0.89, r);
+        const val = max(0, min(1, (outer + inner + sheen) * mod)) * edge;
+        ootRipple[py * RW + px] = round(val * 255);
+      }
+    }
+    canvas.ootTex = { crown: ootCrown, ripple: ootRipple };
+  }
+
+  // N64 RDP alpha-over pixel blend.
+  function blendOver(buf, idx, r, g, b, a) {
+    if (a <= 0) return;
+    const dst = buf[idx];
+    const da = dst >>> 24;
+    if (a >= 254 || da === 0) {
+      buf[idx] = ((a & 255) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
+      return;
+    }
+    const dr = dst & 255,
+      dg = (dst >>> 8) & 255,
+      db = (dst >>> 16) & 255;
+    const sa = a / 255,
+      daF = da / 255;
+    const outA = sa + daF * (1 - sa);
+    if (outA <= 0.001) return;
+    const inv = 1 / outA;
+    const or = (r * sa + dr * daF * (1 - sa)) * inv;
+    const og = (g * sa + dg * daF * (1 - sa)) * inv;
+    const ob = (b * sa + db * daF * (1 - sa)) * inv;
+    buf[idx] =
+      ((min(255, round(outA * 255)) & 255) << 24) |
+      ((min(255, round(ob)) & 255) << 16) |
+      ((min(255, round(og)) & 255) << 8) |
+      (min(255, round(or)) & 255);
+  }
+
+  // Bilinear sample from an I8 Uint8Array texture (wrapX for 360° frustum curtain).
+  function sampleI8(tex, tw, th, u, v, wrapX = false) {
+    const fx = wrapX ? (((u % 1) + 1) % 1) * tw : u * (tw - 1);
+    const fy = max(0, min(1, v)) * (th - 1);
+    const x0 = wrapX ? floor(fx) % tw : max(0, min(tw - 1, floor(fx)));
+    const x1 = wrapX ? (x0 + 1) % tw : min(tw - 1, x0 + 1);
+    const y0 = max(0, min(th - 1, floor(fy)));
+    const y1 = min(th - 1, y0 + 1);
+    const tx = fx - floor(fx),
+      ty = fy - y0;
+    const r0 = y0 * tw,
+      r1 = y1 * tw;
+    const top = tex[r0 + x0] + (tex[r0 + x1] - tex[r0 + x0]) * tx;
+    const bot = tex[r1 + x0] + (tex[r1 + x1] - tex[r1 + x0]) * tx;
+    return top + (bot - top) * ty;
+  }
+
+  // Rasterize one textured 3D triangle of the inverted frustum splash onto pixB (back) or pixA (front).
+  // Uses strict non-overlapping top-left tie-break + mesh-space top/bottom feather so NO internal
+  // triangle seams or hard glass-cup rim lines ever appear!
+  function rasterSplashTri(
+    buf,
+    x0,
+    y0,
+    u0,
+    v0,
+    x1,
+    y1,
+    u1,
+    v1,
+    x2,
+    y2,
+    u2,
+    v2,
+    prim,
+    env,
+    alphaScale,
+    erode,
+    vScroll,
+    clipY,
+    seed,
+  ) {
+    let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (abs(area) < 0.08) return;
+    // Normalize winding to positive area so edge tie-breaks are consistent across shared edges.
+    if (area < 0) {
+      let t = x1;
+      x1 = x2;
+      x2 = t;
+      t = y1;
+      y1 = y2;
+      y2 = t;
+      t = u1;
+      u1 = u2;
+      u2 = t;
+      t = v1;
+      v1 = v2;
+      v2 = t;
+      area = -area;
+    }
+    const invA = 1 / area;
+    const minX = max(0, floor(min(x0, x1, x2))),
+      maxX = min(cw - 1, ceil(max(x0, x1, x2)));
+    const minY = max(0, floor(min(y0, y1, y2))),
+      maxY = min(min(ch - 1, floor(clipY)), ceil(max(y0, y1, y2)));
+    if (minX > maxX || minY > maxY) return;
+
+    // Top-left fill convention: strictly excludes shared right/bottom edges so alpha never double-blends!
+    const tl0 = y1 > y2 || (y1 === y2 && x1 < x2);
+    const tl1 = y2 > y0 || (y2 === y0 && x2 < x0);
+    const tl2 = y0 > y1 || (y0 === y1 && x0 < x1);
+
+    for (let py = minY; py <= maxY; py++) {
+      const cy = py + 0.5;
       const row = py * cw;
-      const by = (py & 1) << 1;
+      for (let px = minX; px <= maxX; px++) {
+        const cx = px + 0.5;
+        const e0 = (x1 - cx) * (y2 - cy) - (y1 - cy) * (x2 - cx);
+        if (tl0 ? e0 < 0 : e0 <= 0) continue;
+        const e1 = (x2 - cx) * (y0 - cy) - (y2 - cy) * (x0 - cx);
+        if (tl1 ? e1 < 0 : e1 <= 0) continue;
+        const e2 = (x0 - cx) * (y1 - cy) - (y0 - cy) * (x1 - cx);
+        if (tl2 ? e2 < 0 : e2 <= 0) continue;
+
+        const w0 = e0 * invA,
+          w1 = e1 * invA,
+          w2 = 1 - w0 - w1;
+        const u = w0 * u0 + w1 * u1 + w2 * u2;
+        const vMesh = w0 * v0 + w1 * v1 + w2 * v2;
+        // Mesh-space feather guarantees the top open rim NEVER clips into a sharp cup line!
+        const edgeFeather = smoothstep(0.0, 0.14, vMesh) * smoothstep(1.0, 0.91, vMesh);
+        if (edgeFeather <= 0.01) continue;
+        const vTex = max(0, min(1, vMesh + vScroll));
+        const rawI8 = sampleI8(ootCrown, 64, 32, u, vTex, true) * edgeFeather;
+        if (rawI8 < 4) continue;
+        const i8 = max(0, (rawI8 - erode) / max(0.25, 1 - erode / 255));
+        if (i8 < 4) continue;
+        const nNoise = ootHash(px, py, seed) - 0.5;
+        const a = max(0, min(255, round(i8 * alphaScale + nNoise * 16)));
+        if (a < 6) continue;
+        const k = min(1, (i8 / 255) * 1.18);
+        const cd = nNoise * 10;
+        const r = max(0, min(255, round(env[0] + (prim[0] - env[0]) * k + cd)));
+        const g = max(0, min(255, round(env[1] + (prim[1] - env[1]) * k + cd)));
+        const b = max(0, min(255, round(env[2] + (prim[2] - env[2]) * k + cd)));
+        blendOver(buf, row + px, r, g, b, a);
+      }
+    }
+  }
+
+  // Render an open-ended inverted truncated cone (frustum) shell in 3D:
+  // narrow open ring at bottom -> flaring ~2x wide open top rim, animated with the
+  // OpenCV-measured parabolic ballistic arc: rapid upward+outward launch (p=0..0.52),
+  // then gravity fall-back into the sea (p=0.52..1.0) while expanding radially & breaking up!
+  function drawInvertedFrustum(buf, cone, t, cx, wy, prim, env, layer, seed) {
+    const ct = t - cone.delay;
+    if (ct < 0 || ct >= cone.dur) return false;
+    const p = ct / cone.dur; // 0..1
+    const rEase = 1 - Math.pow(1 - p, 1.55);
+    const rBot = cone.rBot0 + (cone.rBot1 - cone.rBot0) * rEase;
+    const rTop = cone.rTop0 + (cone.rTop1 - cone.rTop0) * rEase;
+
+    const rise = sin(min(1, p * 1.04) * PI * 0.94);
+    const fallSink = smoothstep(0.48, 1.0, p) * cone.sinkDrop;
+    const yBot3D = -fallSink;
+    const yTop3D = max(yBot3D + 6, cone.hPeak * (0.14 + 0.86 * rise) - fallSink * 0.72);
+    const rMid = rBot + (rTop - rBot) * 0.56;
+    const yMid3D = yBot3D + (yTop3D - yBot3D) * 0.52;
+
+    const fadeIn = smoothstep(0, 0.09, p);
+    const fadeOut = 1 - smoothstep(0.54, 1.0, p);
+    const aScale = cone.alpha * fadeIn * fadeOut * (layer === 'back' ? 0.8 : 1.0);
+    if (aScale <= 0.02) return true;
+    const erode = smoothstep(0.42, 0.96, p) * 165;
+    // Gentle interior UV flow along the wall (mesh-space feather keeps top rim ragged & organic!).
+    const vScroll = 0.12 * sin(p * PI) - 0.14 * smoothstep(0.5, 1.0, p);
+    const uOff = p * cone.uSpin;
+
+    const usePrim = layer === 'back' ? prim.map((c) => round(c * 0.86)) : prim;
+    const useEnv = layer === 'back' ? env.map((c) => round(c * 0.8)) : env;
+
+    const sinTilt = 0.24,
+      cosTilt = 0.97;
+    const proj = (ang, rad, y3, topWob) => {
+      // Subtle organic azimuthal undulation on the flared top rim so it reads as fluid, not a rigid cup.
+      const wMul = topWob ? 0.9 + 0.14 * sin(ang * 5 + cone.seed) + 0.08 * cos(ang * 8 - cone.seed) : 1;
+      const hMul = topWob ? 0.88 + 0.18 * cos(ang * 4 + cone.seed * 0.7) + 0.08 * sin(ang * 7) : 1;
+      const wx = cos(ang) * rad * wMul;
+      const wz = sin(ang) * rad * wMul;
+      return [cx + wx, wy - y3 * hMul * cosTilt + wz * sinTilt];
+    };
+
+    const SEG = 20;
+    const rings = [
+      [rTop, yTop3D, 0.0, true],
+      [rMid, yMid3D, 0.5, false],
+      [rBot, yBot3D, 1.0, false],
+    ];
+    for (let i = 0; i < SEG; i++) {
+      const a0 = (i / SEG) * PI * 2;
+      const a1 = ((i + 1) / SEG) * PI * 2;
+      const zMid = sin((a0 + a1) * 0.5);
+      if ((layer === 'back') !== (zMid < 0)) continue;
+      const u0 = (i / SEG) * 2 + uOff;
+      const u1 = ((i + 1) / SEG) * 2 + uOff;
+      const clip = layer === 'back' ? wy + 1 : wy + max(0, zMid) * rBot * sinTilt + 3;
+      for (let b = 0; b < 2; b++) {
+        const [rA, yA, vA, wA] = rings[b];
+        const [rB, yB, vB, wB] = rings[b + 1];
+        const [x00, y00] = proj(a0, rA, yA, wA);
+        const [x10, y10] = proj(a1, rA, yA, wA);
+        const [x01, y01] = proj(a0, rB, yB, wB);
+        const [x11, y11] = proj(a1, rB, yB, wB);
+        rasterSplashTri(buf, x00, y00, u0, vA, x10, y10, u1, vA, x11, y11, u1, vB, usePrim, useEnv, aScale, erode, vScroll, clip, seed);
+        rasterSplashTri(buf, x00, y00, u0, vA, x11, y11, u1, vB, x01, y01, u0, vB, usePrim, useEnv, aScale, erode, vScroll, clip, seed);
+      }
+    }
+    return true;
+  }
+
+  // Depth-split 64×64 I8 sea ripple:
+  // minY/maxY bounds place back semicircle (py < cy) behind the CRT (pixB) and
+  // front semicircle (py >= cy) cleanly in front of the waterline (pixA) — never over the CRT!
+  function blitOotRipple(buf, tex, cx, cy, rx, ry, prim, env, alphaScale, frameSeed, yMinBound, yMaxBound) {
+    const x0 = max(0, floor(cx - rx)),
+      x1 = min(cw - 1, ceil(cx + rx));
+    const y0 = max(yMinBound, max(0, floor(cy - ry))),
+      y1 = min(yMaxBound, min(ch - 1, ceil(cy + ry)));
+    if (x0 > x1 || y0 > y1) return;
+    const invRx = 0.5 / rx,
+      invRy = 0.5 / ry;
+    for (let py = y0; py <= y1; py++) {
+      const v = (py + 0.5 - cy) * invRy + 0.5;
+      if (v < 0 || v > 1) continue;
+      const row = py * cw;
       for (let px = x0; px <= x1; px++) {
-        const dx = px + 0.5 - cx;
-        const d2 = dx * dx + dy * dy;
-        if (d2 > r2) continue;
-        const edge = d2 / r2;
-        if (edge > 0.72 && bayer2[by | (px & 1)] < 2) continue;
-        buf[row + px] = dy < -r * 0.15 ? colHi : edge > 0.45 ? colLo : colMid;
+        const u = (px + 0.5 - cx) * invRx + 0.5;
+        if (u < 0 || u > 1) continue;
+        const i8 = sampleI8(tex, 64, 64, u, v, false);
+        if (i8 < 3) continue;
+        const nNoise = ootHash(px, py, frameSeed) - 0.5;
+        const a = max(0, min(255, round(i8 * alphaScale + nNoise * 22)));
+        if (a < 8) continue;
+        const k = min(1, (i8 / 255) * 1.12);
+        const cd = nNoise * 12;
+        const r = max(0, min(255, round(env[0] + (prim[0] - env[0]) * k + cd)));
+        const g = max(0, min(255, round(env[1] + (prim[1] - env[1]) * k + cd)));
+        const b = max(0, min(255, round(env[2] + (prim[2] - env[2]) * k + cd)));
+        blendOver(buf, row + px, r, g, b, a);
       }
     }
   }
@@ -756,92 +1123,67 @@
     return true;
   }
 
-  // Pixelated "풍덩!" water splash: chunky frothy pixel foam plumes, wide entry collar,
-  // arcing pixel droplets & concentric perspective-foreshortened elliptical sea ripples.
-  function drawSplash(buf, now, dark) {
-    if (!splashFx) return false;
+  // Render depth-split 3D inverted-frustum water crown + expanding sea ripples:
+  // - layer 'back'  (pixB, z-index 1, BEHIND CRT): far semicircle of ripples + back inner wall of frustums
+  // - layer 'front' (pixA, z-index 3, AHEAD CRT):  near semicircle of ripples (below waterY) + front outer wall of frustums
+  function drawSplashLayer(buf, now, dark, layer) {
+    if (!splashFx || !ootCrown) return false;
     const t = (now - splashFx.t0) * 0.001;
-    if (t > 1.65) {
+    const splashPrim = dark ? [226, 240, 255] : [252, 255, 255];
+    const splashEnv = dark ? [54, 92, 146] : [116, 194, 222];
+    const cone2Env = dark ? [72, 106, 162] : [146, 200, 236];
+    const ripPrim = dark ? [210, 232, 255] : [250, 254, 255];
+    const ripEnv = dark ? [64, 108, 166] : [156, 214, 234];
+    const seed20 = floor(t * 20) + 1;
+    const splitY = floor(splashFx.y);
+
+    let alive = false;
+
+    // 1. Expanding 64×64 I8 sea ripples: strictly behind CRT for py < splitY, in front only for py >= splitY!
+    const yMin = layer === 'back' ? 0 : splitY;
+    const yMax = layer === 'back' ? splitY - 1 : ch - 1;
+    for (let i = 0; i < splashFx.ripples.length; i++) {
+      const rp = splashFx.ripples[i];
+      const rt = t - rp.delay;
+      if (rt < 0) {
+        alive = true;
+        continue;
+      }
+      if (rt >= rp.dur) continue;
+      alive = true;
+      const ease = 1 - Math.pow(0.8, rt * 20);
+      const rx = rp.r + (rp.rMax - rp.r) * ease;
+      const ry = rx * 0.24;
+      const prog = rt / rp.dur;
+      const aScale = rp.alpha * (1 - prog * prog);
+      blitOotRipple(buf, ootRipple, rp.x, rp.y, rx, ry, ripPrim, ripEnv, aScale, seed20 + i * 31, yMin, yMax);
+    }
+
+    // 2. 3D open-ended inverted frustums (outer wide crown + inner rising crown).
+    //    Back half draws outer->inner (far to near); front half draws inner->outer (far to near).
+    const order = layer === 'back' ? [0, 1] : [1, 0];
+    for (const idx of order) {
+      const cone = splashFx.cones[idx];
+      const env = idx === 0 ? splashEnv : cone2Env;
+      if (drawInvertedFrustum(buf, cone, t, splashFx.x, splashFx.y + 1, splashPrim, env, layer, seed20 + cone.seed)) {
+        alive = true;
+      } else if (t < cone.delay) {
+        alive = true;
+      }
+    }
+
+    if (layer === 'front' && !alive) {
       splashFx = null;
       return false;
     }
-    const cols = dark
-      ? [pack(238, 248, 255), pack(162, 212, 246), pack(94, 152, 204), pack(206, 224, 252)]
-      : [pack(254, 255, 255), pack(208, 240, 250), pack(132, 198, 220), pack(242, 232, 254)];
-    const waterLine = splashFx.y + 2;
-
-    // 1. Expanding perspective-foreshortened elliptical water ripples (3 rings).
-    for (let ring = 0; ring < 3; ring++) {
-      const rt = t - ring * 0.15;
-      if (rt <= 0 || rt > 1.3) continue;
-      const prog = rt / 1.3;
-      const rx = 24 + prog * 116;
-      const ry = rx * 0.21;
-      const steps = max(32, floor(rx * 2.4));
-      const fadeSkip = prog > 0.75 ? 3 : prog > 0.48 ? 2 : 1;
-      const cMain = cols[prog > 0.58 ? 2 : ring === 0 ? 0 : 1];
-      for (let i = 0; i < steps; i += fadeSkip) {
-        const a = (i / steps) * PI * 2;
-        const px = floor(splashFx.x + cos(a) * rx);
-        const py = floor(splashFx.y + sin(a) * ry);
-        plot(buf, px, py, cMain);
-        if (prog < 0.46) plot(buf, px, py + 1, cols[1]);
-      }
-    }
-
-    // 2. Churning chunky foam collar along the waterline while the CRT submerges.
-    if (t < 0.92) {
-      const env = t < 0.1 ? t / 0.1 : 1 - (t - 0.1) / 0.82;
-      const fw = 48 * (0.65 + 0.45 * min(1, t * 2.5));
-      for (let k = -9; k <= 9; k++) {
-        const f = k / 9;
-        const fx = splashFx.x + f * fw;
-        const fy = splashFx.y - 1.5 + sin(k * 1.4 + t * 14) * 2.2;
-        const r = (3.8 + 2.4 * (1 - abs(f))) * max(0.3, env);
-        fillDisc(buf, fx, fy, r, cols[0], cols[1], cols[2], waterLine + 3);
-      }
-    }
-
-    // 3. Billowing pixelated water plume arcs ("풍덩!" foam columns, 0..0.52s).
-    for (const pl of splashFx.plumes) {
-      const pt = t - pl.delay;
-      if (pt <= 0 || pt > 0.52) continue;
-      const u = pt / 0.52;
-      const rise = sin(u * PI);
-      const outReach = u * pl.spread * (pl.dir < 0 ? -1 : 1);
-      const baseOff = pl.dir * 16;
-      const segs = 7;
-      for (let s = 0; s < segs; s++) {
-        const sf = s / (segs - 1);
-        const px = splashFx.x + baseOff + outReach * sf;
-        const py = splashFx.y - rise * pl.h * (0.28 + 0.72 * sf) + sf * sf * 14 * u;
-        const rad = pl.r0 * (1.08 - 0.55 * sf) * (0.5 + 0.65 * rise);
-        if (rad >= 1.2) fillDisc(buf, px, py, rad, cols[0], cols[1], cols[2], waterLine);
-      }
-    }
-
-    // 4. Parabolic flying pixelated water globs & droplets.
-    for (const d of splashFx.drops) {
-      if (t > d.life) continue;
-      const dx = floor(d.x + d.vx * t);
-      const dy = floor(d.y + d.vy * t + 280 * t * t);
-      if (dy > waterLine + 2) continue;
-      const sz = t > d.life * 0.68 ? 1 : max(1, floor(d.size * (1 - t / (d.life * 1.4))));
-      if (sz >= 3) {
-        fillDisc(buf, dx, dy, sz * 0.65, cols[0], cols[d.tint], cols[2], waterLine + 2);
-      } else {
-        const col = cols[d.tint];
-        for (let oy = 0; oy < sz; oy++) for (let ox = 0; ox < sz; ox++) plot(buf, dx + ox, dy + oy, col, waterLine + 2);
-      }
-    }
-    return true;
+    return alive;
   }
 
   function draw(now = performance.now()) {
     const dark = root.dataset.mode === 'dark';
     const pull = hypot(x, y);
     // Retracted completely out of sight behind the CRT when at rest (no hanging loop!).
-    const hideAtRest = !cut && !grab && pull < 3.5 && !canvas.port?.rear;
+    const hideAtRest = !cut && !grab && pull < 3.5 && !canvas.port?.rear && !splashFx;
     const waterClipV = falling || sunk ? geo.waterY / unit : 1e9;
 
     if (hideAtRest) {
@@ -861,6 +1203,8 @@
         drawFray(pixB, stub[stub.length - 1], stub[stub.length - 2], dark);
         if (ropes[1]) drawFray(pixB, ropes[1].points[0], ropes[1].points[1], dark, waterClipV);
       }
+      // Back half of ripples & back inner wall of 3D inverted frustum render BEHIND the CRT.
+      drawSplashLayer(pixB, now, dark, 'back');
       ctxB.putImageData(imgB, 0, 0);
       behindHasInk = true;
     }
@@ -872,7 +1216,8 @@
       pixA.fill(0);
       if (showNear) drawRope(pixA, tail.points.slice(-6), tail.strain, true, dark, waterClipV);
       drawSparks(pixA, now);
-      drawSplash(pixA, now, dark);
+      // Front half of ripples (below waterY) & front outer wall of 3D inverted frustum.
+      drawSplashLayer(pixA, now, dark, 'front');
       ctxA.putImageData(imgA, 0, 0);
       aheadHasInk = true;
     } else if (aheadHasInk) {
@@ -916,6 +1261,7 @@
   }
 
   function settle() {
+    ensureOotTextures();
     measure();
     lay();
     draw();
