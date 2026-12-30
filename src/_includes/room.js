@@ -417,18 +417,15 @@
       canvas.tremble?.(0, 0);
     }
 
-    // 2b. Apply physical cord-tension torque angle whenever pulled away from the wall hole.
-    if (!cut && !falling && !sunk) {
+    // 2b. Apply physical cord-tension torque ONLY when actually dragged away from home (0 at rest!).
+    const dragDist = hypot(x, y);
+    if (!cut && !falling && !sunk && dragDist > 8) {
       const cdx = geo.plug.x - hole.x,
         cdy = geo.plug.y - hole.y,
-        cd = hypot(cdx, cdy);
-      if (cd > 6) {
-        const baseT = max(0, min(1, (cd - maxCord * 0.14) / (maxCord * 0.86)));
-        const tension = strainState !== 'idle' ? 1 : baseT * baseT * (3 - 2 * baseT);
-        canvas.cordPull?.(-cdx / cd, -cdy / cd, tension);
-      } else {
-        canvas.cordPull?.(0, 0, 0);
-      }
+        cd = hypot(cdx, cdy) || 1;
+      const baseT = max(0, min(1, (dragDist - maxCord * 0.18) / (maxCord * 0.82)));
+      const tension = strainState !== 'idle' ? 1 : baseT * baseT * (3 - 2 * baseT);
+      canvas.cordPull?.(-cdx / cd, -cdy / cd, tension);
     } else {
       canvas.cordPull?.(0, 0, 0);
     }

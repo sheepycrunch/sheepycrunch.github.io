@@ -57,7 +57,7 @@
 
   <div class="wrap below">
     <nav aria-label="Site navigation" lang="en">
-      <a href="/room.html">home</a>
+      <a href="/">home</a>
       {% for name, url in { blog: "/blog.html", playground: "/playground.html", licenses: "/licenses.html", app: "/app.html", privacy: "/privacy.html", terms: "/terms.html" } %}
       <a href="{{ url }}"{% if page.url == url %} aria-current="page"{% endif %}>{{ name }}</a>
       {% endfor %}

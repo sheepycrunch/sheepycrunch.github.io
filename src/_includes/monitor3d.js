@@ -990,7 +990,15 @@
       strainProg > 0.01 ||
       pullSettling ||
       abs(targetYaw - yaw) + abs(targetPitch - pitch) + abs(targetRoll - roll) > 0.0008;
-    if (!active) renderPose((yaw = targetYaw), (pitch = targetPitch), (roll = targetRoll), 0);
+    if (!active) {
+      yaw = targetYaw;
+      pitch = targetPitch;
+      roll = targetRoll;
+      pullYaw = gPullYaw;
+      pullPitch = gPullPitch;
+      pullRoll = gPullRoll;
+      renderPose(yaw * lookScale + pullYaw, pitch * lookScale + pullPitch, roll * lookScale + pullRoll, 0);
+    }
     last = active ? now : 0;
     if (active) schedule();
   }
@@ -1149,9 +1157,21 @@
   // Physical cord-tension torque vector (dx, dy pointing from monitor toward hole; tension 0..1).
   canvas.cordPull = (dx, dy, tension) => {
     if (unplugged || burnt) return;
-    pullDx = dx || 0;
-    pullDy = dy || 0;
-    pullTension = max(0, min(1, tension || 0));
+    const nextDx = dx || 0;
+    const nextDy = dy || 0;
+    const nextT = max(0, min(1, tension || 0));
+    if (
+      abs(nextDx - pullDx) < 0.0005 &&
+      abs(nextDy - pullDy) < 0.0005 &&
+      abs(nextT - pullTension) < 0.0005 &&
+      nextT < 0.005 &&
+      abs(pullYaw) + abs(pullPitch) + abs(pullRoll) < 0.001
+    ) {
+      return;
+    }
+    pullDx = nextDx;
+    pullDy = nextDy;
+    pullTension = nextT;
     if (pullTension > 0.005 || abs(pullYaw) + abs(pullPitch) + abs(pullRoll) > 0.001) wake();
   };
 

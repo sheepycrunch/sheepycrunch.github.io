@@ -68,6 +68,7 @@
     sfxLoading,
     sfxDecoded,
     voice,
+    voiceGain,
     strainSrc,
     strainGainNode,
     last = -1,
@@ -227,29 +228,79 @@
   function stopVoice() {
     pleaPlaying = false;
     if (!voice) return;
-    voice.onended = null;
-    try {
-      voice.stop();
-    } catch {}
-    try {
-      voice.disconnect();
-    } catch {}
+    const oldSrc = voice;
+    const oldGain = voiceGain;
     voice = null;
+    voiceGain = null;
+    oldSrc.onended = null;
+    if (oldGain && audio && audio.state === 'running') {
+      const now = audio.currentTime;
+      try {
+        oldGain.gain.cancelScheduledValues(now);
+        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+        oldGain.gain.linearRampToValueAtTime(0, now + 0.015);
+        oldSrc.stop(now + 0.02);
+        setTimeout(() => {
+          try { oldSrc.disconnect(); } catch {}
+          try { oldGain.disconnect(); } catch {}
+        }, 50);
+        return;
+      } catch {}
+    }
+    try { oldSrc.stop(); } catch {}
+    try { oldSrc.disconnect(); } catch {}
+    try { oldGain?.disconnect(); } catch {}
+  }
+
+  // Wrap every voice playback in a dedicated GainNode with 5ms attack & 6ms tail
+  // de-click envelopes so rapid clicking or mid-word stops NEVER pop or click!
+  function playVoiceSlice(ctx, buffer, offset, dur, rateRamp = null) {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const g = ctx.createGain();
+    const nowA = ctx.currentTime;
+    const playDur = rateRamp ? dur / ((rateRamp.r0 + rateRamp.r1) * 0.5) : dur;
+    g.gain.setValueAtTime(0, nowA);
+    g.gain.linearRampToValueAtTime(1, nowA + 0.005);
+    if (playDur > 0.02) {
+      g.gain.setValueAtTime(1, nowA + playDur - 0.006);
+      g.gain.linearRampToValueAtTime(0, nowA + playDur);
+    }
+    if (rateRamp) {
+      src.playbackRate.setValueAtTime(rateRamp.r0, nowA);
+      src.playbackRate.linearRampToValueAtTime(rateRamp.r1, nowA + rateRamp.sec);
+    }
+    src.connect(g);
+    g.connect(master);
+    voice = src;
+    voiceGain = g;
+    src.start(nowA, offset, dur);
+    return src;
   }
 
   function stopStrainNoise() {
     if (!strainSrc) return;
-    try {
-      strainSrc.stop();
-    } catch {}
-    try {
-      strainSrc.disconnect();
-    } catch {}
-    try {
-      strainGainNode?.disconnect();
-    } catch {}
+    const oldSrc = strainSrc;
+    const oldGain = strainGainNode;
     strainSrc = null;
     strainGainNode = null;
+    if (oldGain && audio && audio.state === 'running') {
+      const now = audio.currentTime;
+      try {
+        oldGain.gain.cancelScheduledValues(now);
+        oldGain.gain.setValueAtTime(oldGain.gain.value, now);
+        oldGain.gain.linearRampToValueAtTime(0, now + 0.012);
+        oldSrc.stop(now + 0.016);
+        setTimeout(() => {
+          try { oldSrc.disconnect(); } catch {}
+          try { oldGain.disconnect(); } catch {}
+        }, 45);
+        return;
+      } catch {}
+    }
+    try { oldSrc.stop(); } catch {}
+    try { oldSrc.disconnect(); } catch {}
+    try { oldGain?.disconnect(); } catch {}
   }
 
   async function startStrainNoise(gen) {
@@ -322,17 +373,17 @@
       }
       if (id !== clicks || life === 'unplugged') return;
       if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
-      const next = ctx.createBufferSource();
-      next.buffer = data;
-      next.onended = () => {
-        if (voice === next) voice = null;
-        scheduleSuspend();
-      };
-      next.connect(master);
-      voice = next;
       const n = lines.length;
       last = (last + 1 + ((random() * (last < 0 ? n : n - 1)) | 0)) % n;
-      next.start(0, ...lines[last]);
+      const [off, dur] = lines[last];
+      const next = playVoiceSlice(ctx, data, off, dur);
+      next.onended = () => {
+        if (voice === next) {
+          voice = null;
+          voiceGain = null;
+        }
+        scheduleSuspend();
+      };
     } catch {
       scheduleSuspend();
     }
@@ -366,16 +417,15 @@
           if (ctx.state === 'suspended') await ctx.resume();
           if (gen !== reviveGen || life !== 'reviving') return;
           stopVoice();
-          const next = ctx.createBufferSource();
-          next.buffer = buffer;
+          const next = playVoiceSlice(ctx, buffer, reviveLine[0], reviveLine[1]);
           next.onended = () => {
-            if (voice === next) voice = null;
+            if (voice === next) {
+              voice = null;
+              voiceGain = null;
+            }
             pendingRevive = false;
             scheduleSuspend();
           };
-          next.connect(master);
-          voice = next;
-          next.start(0, ...reviveLine);
         } catch {
           pendingRevive = false;
           scheduleSuspend();
@@ -411,22 +461,16 @@
       if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
       if (gen !== pleaGen || life !== 'alive') return;
       stopVoice();
-      const next = ctx.createBufferSource();
-      next.buffer = buffer;
-      const nowA = ctx.currentTime;
-      next.playbackRate.setValueAtTime(r0, nowA);
-      next.playbackRate.linearRampToValueAtTime(r1, nowA + snapSec);
       pleaPlaying = true;
+      const next = playVoiceSlice(ctx, buffer, pleaLine[0], pleaLine[1], { r0, r1, sec: snapSec });
       next.onended = () => {
         if (voice === next) {
           voice = null;
+          voiceGain = null;
           pleaPlaying = false;
         }
         scheduleSuspend();
       };
-      next.connect(master);
-      voice = next;
-      next.start(nowA, ...pleaLine);
       onStarted?.(snapMs);
     } catch {
       if (gen === pleaGen && life !== 'unplugged') onStarted?.(snapMs);
