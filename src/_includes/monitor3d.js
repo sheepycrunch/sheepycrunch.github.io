@@ -131,6 +131,7 @@
 
   // One pair of integer span limits per row. Flat quads need no split.
   const edge = new Uint16Array(480);
+  let zbuf;
   function raster(a, b, c, d, second, mat, shade, color) {
     const ax = x[a],
       ay = y[a],
@@ -150,28 +151,30 @@
       w = widths[mat],
       z = iz[a];
     let u0, v0, zx, zy, tx, ty, sx, sy;
-    if (mat) {
-      // 1/z, u/z and v/z are affine. Anchor vents to model height, so the
-      // slats stay straight across the diagonal of each tapered side.
+    if (mat || zbuf) {
       const r = 1 / area,
         dz = iz[b] - z,
         ez = iz[c] - z;
-      // Stay just inside the last texel so the four taps need no clamping.
-      const width = w - 1.00000001,
-        height = mat === 7 ? 15 : tex.length / w - 1.00000001;
-      const flip = a === 4 || a === 20;
-      u0 = flip ? z * width : 0;
-      v0 = z * height * (mat === 4 ? (0.64 - point[3 * a + 1]) / 1.45 : 1);
-      const du = (flip ? 0 : iz[b] * width) - u0;
-      const eu = (flip === second ? iz[c] * width : 0) - u0;
-      const dv = iz[b] * height * (mat === 4 ? (0.64 - point[3 * b + 1]) / 1.45 : second ? 0 : 1) - v0;
-      const ev = (mat === 4 ? (iz[c] * height * (0.64 - point[3 * c + 1])) / 1.45 : 0) - v0;
       zx = (dz * vy - ez * uy) * r;
       zy = (ez * ux - dz * vx) * r;
-      tx = (du * vy - eu * uy) * r;
-      ty = (eu * ux - du * vx) * r;
-      sx = (dv * vy - ev * uy) * r;
-      sy = (ev * ux - dv * vx) * r;
+      if (mat) {
+        // 1/z, u/z and v/z are affine. Anchor vents to model height, so the
+        // slats stay straight across the diagonal of each tapered side.
+        // Stay just inside the last texel so the four taps need no clamping.
+        const width = w - 1.00000001,
+          height = mat === 7 ? 15 : tex.length / w - 1.00000001;
+        const flip = a === 4 || a === 20;
+        u0 = flip ? z * width : 0;
+        v0 = z * height * (mat === 4 ? (0.64 - point[3 * a + 1]) / 1.45 : 1);
+        const du = (flip ? 0 : iz[b] * width) - u0;
+        const eu = (flip === second ? iz[c] * width : 0) - u0;
+        const dv = iz[b] * height * (mat === 4 ? (0.64 - point[3 * b + 1]) / 1.45 : second ? 0 : 1) - v0;
+        const ev = (mat === 4 ? (iz[c] * height * (0.64 - point[3 * c + 1])) / 1.45 : 0) - v0;
+        tx = (du * vy - eu * uy) * r;
+        ty = (eu * ux - du * vx) * r;
+        sx = (dv * vy - ev * uy) * r;
+        sy = (ev * ux - dv * vx) * r;
+      }
     }
     // Enumerate an oriented perimeter, clipping rows at pixel centers.
     let firstRow = 240,
@@ -198,7 +201,13 @@
         end = 320 * row + edge[row + 240];
       let i = 320 * row + first;
       if (!mat) {
-        while (i < end) pixels[i++] = color;
+        if (zbuf) {
+          let depth = z + zx * (first + 0.5 - ax) + zy * (row + 0.5 - ay);
+          for (; i < end; i++, depth += zx) {
+            pixels[i] = color;
+            zbuf[i] = depth;
+          }
+        } else while (i < end) pixels[i++] = color;
         continue;
       }
       const dx = first + 0.5 - ax,
@@ -209,6 +218,7 @@
       if (mat === 7) {
         for (; i < end; i++, depth += zx, v += sx) {
           pixels[i] = v >= 2 * depth ? color : palette[((84 + 152 * max(0, v / depth - 1)) * shade) | 0];
+          if (zbuf) zbuf[i] = depth;
         }
         continue;
       }
@@ -223,6 +233,7 @@
         const top = tex[p] + f * (tex[p + 1] - tex[p]);
         const bottom = tex[p + w] + f * (tex[p + w + 1] - tex[p + w]);
         pixels[i] = palette[((top + (fy - iy) * (bottom - top)) * shade) | 0];
+        if (zbuf) zbuf[i] = depth;
       }
     }
   }
@@ -336,6 +347,7 @@
     // The case meets the rear at z = -.22 and the chin at y = -.64. The
     // side planes separate the floating blades, so no depth buffer is needed.
     pixels.fill(0);
+    if (zbuf) zbuf.fill(0);
     const below = 4.45 * zy < -0.64,
       behind = 4.45 * zz < -0.22;
     const bladeCos = cos(yaw * 0.85),
@@ -390,7 +402,21 @@
       for (let i = 320 * j + left; i < 320 * j + right; i++) if (!still || !still[i]) pixels[i] = color;
     }
   }
-  function fillTri(ax, ay, bx, by, cx, cy, color) {
+  function fillTriZ(ax, ay, az, bx, by, bz, cx, cy, cz, color) {
+    const ux = bx - ax,
+      uy = by - ay,
+      vx = cx - ax,
+      vy = cy - ay;
+    const area = ux * vy - uy * vx;
+    if (abs(area) < 0.05) return;
+    const invA = 1 / area,
+      dz = bz - az,
+      ez = cz - az;
+    const zx = (dz * vy - ez * uy) * invA,
+      zy = (ez * ux - dz * vx) * invA;
+    const oax = ax,
+      oay = ay,
+      oaz = az;
     if (ay > by) {
       let t = ax;
       ax = bx;
@@ -434,55 +460,84 @@
       }
       const x0 = max(0, ceil(l - 0.5)),
         x1 = min(320, ceil(r - 0.5));
-      if (x0 < x1) pixels.fill(color, 320 * row + x0, 320 * row + x1);
+      let depth = oaz + zx * (x0 + 0.5 - oax) + zy * (py - oay);
+      for (let i = 320 * row + x0, end = 320 * row + x1; i < end; i++, depth += zx) {
+        if (depth > zbuf[i]) {
+          zbuf[i] = depth;
+          pixels[i] = color;
+        }
+      }
     }
   }
-  // 7-pointed concave hit-spark burst: evenly spread spikes with ±0.15 angle
-  // jitter and ±0.25 random distance & thickness per spike.
+  // 11-pointed concave 3D hit-spark anchored inside the CRT core so spikes
+  // pierce outward through the casing: spread spikes with 2× (±0.8 sector)
+  // sorted angle jitter, ±0.25 distance jitter, and ±0.4 thickness jitter.
   function makeBurst() {
-    const n = 7,
-      step = (Math.PI * 2) / n,
-      spin = Math.random() * Math.PI * 2;
+    const n = 11,
+      tau = Math.PI * 2,
+      step = tau / n,
+      spin = Math.random() * tau;
     const ang = doubles(n),
       dist = doubles(n),
       thick = doubles(n),
       vAng = doubles(n),
-      vDist = doubles(n);
+      vDist = doubles(n),
+      tilt = doubles(n);
     for (let i = 0; i < n; i++) {
-      ang[i] = spin + i * step + (Math.random() * 2 - 1) * 0.15;
+      const a = (i + (Math.random() * 2 - 1) * 0.8) * step;
+      ang[i] = ((a % tau) + tau) % tau;
       dist[i] = 1 + (Math.random() * 2 - 1) * 0.25;
-      thick[i] = 1 + (Math.random() * 2 - 1) * 0.25;
+      thick[i] = 1 + (Math.random() * 2 - 1) * 0.4;
+      tilt[i] = -0.34 + Math.random() * 0.78;
     }
+    ang.sort();
+    for (let i = 0; i < n; i++) ang[i] += spin;
     for (let i = 0; i < n; i++) {
       const next = (i + 1) % n;
-      const gap = (next ? ang[next] : ang[0] + Math.PI * 2) - ang[i];
-      vAng[i] = ang[i] + gap * (0.5 + (thick[i] - thick[next]) * 0.12);
+      const gap = (next ? ang[next] : ang[0] + tau) - ang[i];
+      const frac = max(0.18, min(0.82, 0.5 + (thick[i] - thick[next]) * 0.2));
+      vAng[i] = ang[i] + gap * frac;
       vDist[i] = 0.5 * (thick[i] + thick[next]);
     }
-    return { ang, dist, vAng, vDist };
+    return { ang, dist, vAng, vDist, tilt };
   }
-  function drawStar(cx, cy, outerR, innerR, color) {
-    const { ang, dist, vAng, vDist } = burst;
-    for (let i = 0; i < 7; i++) {
-      const prev = (i + 6) % 7;
+  function proj3(wx, wy, wz) {
+    const inv = 1 / (4.45 - wz);
+    return [160 + wx * 304 * inv, 120 - wy * 304 * inv, inv];
+  }
+  function drawStar3D(cx, cy, cz, outerR, innerR, color) {
+    const { ang, dist, vAng, vDist, tilt } = burst;
+    const [sx0, sy0, sz0] = proj3(cx, cy, cz);
+    for (let i = 0; i < 11; i++) {
+      const prev = (i + 10) % 11;
       const tr = outerR * dist[i],
         tx = cx + cos(ang[i]) * tr,
-        ty = cy + sin(ang[i]) * tr;
+        ty = cy + sin(ang[i]) * tr,
+        tz = cz + tilt[i] * tr;
       const lr = innerR * vDist[prev],
         lx = cx + cos(vAng[prev]) * lr,
-        ly = cy + sin(vAng[prev]) * lr;
+        ly = cy + sin(vAng[prev]) * lr,
+        lz = cz + tilt[prev] * lr * 0.4;
       const rr = innerR * vDist[i],
         rx = cx + cos(vAng[i]) * rr,
-        ry = cy + sin(vAng[i]) * rr;
-      // Pull edge midpoints gently inward for sharp concave anime impact curves.
+        ry = cy + sin(vAng[i]) * rr,
+        rz = cz + tilt[i] * rr * 0.4;
+      // Pull side midpoints inward in 3D for razor-sharp concave curved spikes.
       const lmx = cx + (tx + lx - 2 * cx) * 0.4,
-        lmy = cy + (ty + ly - 2 * cy) * 0.4;
+        lmy = cy + (ty + ly - 2 * cy) * 0.4,
+        lmz = cz + (tz + lz - 2 * cz) * 0.4;
       const rmx = cx + (tx + rx - 2 * cx) * 0.4,
-        rmy = cy + (ty + ry - 2 * cy) * 0.4;
-      fillTri(cx, cy, lx, ly, lmx, lmy, color);
-      fillTri(cx, cy, lmx, lmy, tx, ty, color);
-      fillTri(cx, cy, tx, ty, rmx, rmy, color);
-      fillTri(cx, cy, rmx, rmy, rx, ry, color);
+        rmy = cy + (ty + ry - 2 * cy) * 0.4,
+        rmz = cz + (tz + rz - 2 * cz) * 0.4;
+      const [tlx, tly, tlz] = proj3(lx, ly, lz),
+        [mlax, mlay, mlaz] = proj3(lmx, lmy, lmz),
+        [ttx, tty, ttz] = proj3(tx, ty, tz),
+        [mrax, mray, mraz] = proj3(rmx, rmy, rmz),
+        [trx, try_, trz] = proj3(rx, ry, rz);
+      fillTriZ(sx0, sy0, sz0, tlx, tly, tlz, mlax, mlay, mlaz, color);
+      fillTriZ(sx0, sy0, sz0, mlax, mlay, mlaz, ttx, tty, ttz, color);
+      fillTriZ(sx0, sy0, sz0, ttx, tty, ttz, mrax, mray, mraz, color);
+      fillTriZ(sx0, sy0, sz0, mrax, mray, mraz, trx, try_, trz, color);
     }
   }
   function blowout(now) {
@@ -502,6 +557,7 @@
           face.fill(247, (48 - band) * 128, (48 + band) * 128);
         }
       }
+      zbuf = t < 0.34 ? (zbuf || new Float32Array(76800)) : null;
       const jolt = t < 0.54 ? 0.15 * cos(65 * t) * exp(-10 * t) : 0;
       renderPose(
         yaw,
@@ -523,17 +579,18 @@
         const alpha = max(0, min(1, row / 22)) * (1 - h * h) * (145 + 50 * sin(h * 19 + k - t * 3));
         block(x[32 + k] + drift, row, 1.65 + 2.2 * h, (alpha << 24) | 0x8b8886);
       }
-    } else if (t < 0.32) {
-      // Overlapping 7-pointed concave hit-spark centered on the monitor, larger
-      // than the CRT at peak and snapping cleanly away before static settles.
-      const cx = (x[12] + x[14]) * 0.5,
-        cy = (y[12] + y[14]) * 0.5;
+    } else if (t < 0.32 && zbuf) {
+      // Anchor inside the 3D CRT cavity (midpoint of front & rear casing rings)
+      // so the 11 concave fire spikes physically pierce outward through the body.
+      const cx = (world[0] + world[18]) * 0.5,
+        cy = (world[1] + world[19]) * 0.5,
+        cz = (world[2] + world[20]) * 0.5;
       const pop = t < 0.045 ? 0.58 + (t / 0.045) * 0.52 : max(0, 1.1 * (1 - ((t - 0.045) / 0.275) ** 1.35));
-      const pinch = max(0.28, 1 - (t / 0.32) * 0.72);
+      const pinch = max(0.32, 1 - (t / 0.32) * 0.68);
       if (pop > 0.03) {
-        drawStar(cx, cy, 94 * pop, 31 * pop * pinch, 0xff1638ff);
-        if (t < 0.27) drawStar(cx, cy, 74 * pop, 24 * pop * pinch, 0xff18b8ff);
-        if (t < 0.2) drawStar(cx, cy, 48 * pop, 16 * pop * pinch, 0xffcef9ff);
+        drawStar3D(cx, cy, cz, 1.56 * pop, 0.7 * pop * pinch, 0xff1638ff);
+        if (t < 0.27) drawStar3D(cx, cy, cz + 0.03, 1.34 * pop, 0.6 * pop * pinch, 0xff18b8ff);
+        if (t < 0.2) drawStar3D(cx, cy, cz + 0.06, 1.08 * pop, 0.48 * pop * pinch, 0xffcef9ff);
       }
     }
     ctx.putImageData(frame, 0, 0);
