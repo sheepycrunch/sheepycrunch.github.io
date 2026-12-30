@@ -1,8 +1,30 @@
 {% include "tokens.css" %}
 
-/* Subpages float inside the same low-res textured Ethereal sky and water:
-   open backlit header, translucent misty reading surface, zero vertical lines. */
-body { min-height: 100vh; font-size: 15.5px; line-height: 1.7; overflow-wrap: anywhere; }
+/* Subpages float beneath the Ethereal water surface (underwater light shafts,
+   flowing surface caustics, crisp readable translucent sheet, interactive non-draggable CRT). */
+:root {
+  --k: 1;
+  --ink: #0a1426;
+  --soft: #233752;
+  --link: #0d2a6e;
+  --sheet: rgb(246 251 255 / 91%);
+  --sheet-edge: rgb(255 255 255 / 86%);
+  --nav-bg: rgb(242 250 255 / 84%);
+  --halo: rgb(244 252 255 / 92%);
+  background: linear-gradient(180deg, #98dce6 0%, #5eaed0 24%, #3c86b5 62%, #245e8e 100%);
+  background-attachment: fixed;
+}
+:root[data-mode="dark"] {
+  --ink: #eef5ff;
+  --soft: #b8cde8;
+  --link: #cfe2ff;
+  --sheet: rgb(8 18 34 / 88%);
+  --sheet-edge: rgb(174 208 248 / 34%);
+  --nav-bg: rgb(8 18 34 / 82%);
+  --halo: rgb(4 10 22 / 90%);
+  background: linear-gradient(180deg, #1b4363 0%, #102a46 28%, #091a32 68%, #050e1e 100%);
+}
+body { min-height: 100vh; font-size: 16.5px; line-height: 1.72; overflow-wrap: anywhere; }
 a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 a:visited { color: var(--visited); }
 a:hover, a:focus-visible { color: var(--accent); }
@@ -10,32 +32,80 @@ a:hover, a:focus-visible { color: var(--accent); }
 .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
 
 .sky { position: relative; padding: 20px 0 16px; }
-.pier { position: relative; width: 190px; }
-/* A 1:1 crop of the CRT still, trimmed to the casing and its two plates. */
-.mark { display: block; position: relative; width: 190px; height: 156px; overflow: hidden; }
-.mark img { position: absolute; left: -76px; top: -42px; max-width: none; image-rendering: pixelated; filter: brightness(1.05); }
-.mark:hover img { filter: brightness(1.05) contrast(1.055); }
-[data-mode="dark"] .mark img { filter: brightness(.93); }
+.pier { position: relative; width: 190px; height: 156px; }
+/* Live 1:1 320×240 software CRT centered cleanly inside the 190×156 column (no drag). */
+.mark {
+  position: absolute;
+  left: -65px;
+  top: -42px;
+  width: 320px;
+  height: 240px;
+  transform-origin: 50% 48%;
+  pointer-events: none;
+}
+.mark canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+  filter: brightness(1.05);
+}
+[data-mode="dark"] .mark canvas { filter: brightness(.93); }
+html:not(.pending) #monitor3d:not([data-ready]) {
+  background: url(/images/monitor.png) center / 100% 100%;
+  background-image: image-set(url(/images/monitor.webp) type("image/webp"), url(/images/monitor.png) type("image/png"));
+}
+#monitor {
+  position: absolute;
+  left: 26%;
+  top: 20%;
+  width: 47%;
+  height: 56%;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .mark:has(#monitor:hover) canvas { filter: brightness(1.05) contrast(1.055); }
+}
+.mark:has(#monitor:active) canvas { filter: brightness(.94); }
 
 h1 {
   margin-top: 10px;
   font: 400 38px/1.15 var(--wild);
   letter-spacing: .01em;
-  text-shadow: 0 0 12px var(--halo);
+  color: var(--ink);
+  text-shadow: 0 0 14px var(--halo), 0 0 4px var(--halo);
 }
-.updated { margin-top: 6px; color: var(--soft); font-size: 12.5px; text-shadow: 0 0 8px var(--halo); }
+.updated { margin-top: 6px; color: var(--ink); opacity: .82; font-size: 13.5px; text-shadow: 0 0 10px var(--halo), 0 0 3px var(--halo); }
 
 .below { padding-bottom: 52px; }
-nav { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 0 18px; }
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border: 1px solid var(--sheet-edge);
+  border-radius: 4px;
+  background: var(--nav-bg);
+}
 nav a {
-  padding: 3px 10px;
+  padding: 4px 11px;
   border: 1px solid transparent;
   border-radius: 3px;
-  font: 400 17px/1.55 var(--display);
+  color: var(--link);
+  font: 400 17.5px/1.55 var(--display);
   letter-spacing: .03em;
   text-decoration: none;
-  text-shadow: 0 0 8px var(--halo);
-  transition: background-color .16s, border-color .16s, color .16s;
+  transition: background-color .16s, border-color .16s;
 }
 nav a:visited { color: var(--link); }
 nav a:hover, nav a:focus-visible {
@@ -44,9 +114,14 @@ nav a:hover, nav a:focus-visible {
   border-color: var(--pill-edge);
 }
 nav a[aria-current="page"] {
-  color: var(--ink);
-  background: var(--sheet);
-  border-color: var(--sheet-edge);
+  color: #ffffff;
+  background: var(--link);
+  border-color: var(--link);
+}
+[data-mode="dark"] nav a[aria-current="page"] {
+  color: #ffffff;
+  background: rgb(189 212 255 / 24%);
+  border-color: rgb(189 212 255 / 52%);
 }
 
 main {
@@ -66,13 +141,13 @@ code { font: .9em "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; }
 .contact-info, .note { color: var(--soft); font-size: 14px; }
 .byline { font: 400 26px/1.3 var(--wild); letter-spacing: -.01em; }
 
-footer { margin-top: 44px; color: var(--soft); font-size: 12.5px; }
+footer { margin-top: 44px; color: var(--soft); font-size: 13.5px; }
 
 /* Plain equal-weight text indexes (playground & blog). */
 .index { list-style: none; margin: 4px 0 0; font-family: var(--display); }
 .index li { margin-bottom: 14px; font-size: 22px; line-height: 1.5; }
 .index li:last-child { margin-bottom: 0; }
-.empty { margin: 4px 0 0; color: var(--soft); }
+.empty { margin: 4px 0 0; color: var(--ink); }
 
 @media (min-width: 820px) {
   .wrap { display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 44px; padding: 0 32px; }
@@ -80,7 +155,7 @@ footer { margin-top: 44px; color: var(--soft); font-size: 12.5px; }
   .head { align-self: end; padding-bottom: 10px; }
   h1 { margin: 0; }
   .below { align-items: start; padding-top: 6px; }
-  nav { position: sticky; top: 20px; flex-direction: column; align-items: flex-start; gap: 5px; padding: 4px 0 0 26px; }
+  nav { position: sticky; top: 20px; flex-direction: column; align-items: stretch; gap: 4px; margin-bottom: 0; padding: 12px 12px; }
   main { padding: 30px 34px 36px; }
 }
 @media (min-width: 1000px) {

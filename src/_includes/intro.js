@@ -104,6 +104,26 @@
     ctx.putImageData(img, 0, 0);
   }
 
+  // Render 3 distinct frames of live analog TV static (~50ms at 60Hz) so the
+  // entry glitch flash is clearly perceived, then redirect immediately regardless
+  // of font/asset loading progress.
   tick();
-  setInterval(tick, 35);
+  let gone = false;
+  const go = () => {
+    if (gone) return;
+    gone = true;
+    location.replace('/room.html');
+  };
+  let left = 2;
+  function step() {
+    if (gone) return;
+    if (left-- > 0) {
+      tick();
+      requestAnimationFrame(step);
+    } else {
+      requestAnimationFrame(go);
+    }
+  }
+  requestAnimationFrame(step);
+  setTimeout(go, 220);
 })();

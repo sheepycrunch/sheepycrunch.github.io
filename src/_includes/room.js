@@ -61,7 +61,8 @@
     clearTimeout(snapTimer);
     snapTimer = 0;
     jx = jy = 0;
-    canvas.tremble?.(0);
+    root.style.setProperty('--strain', '0');
+    canvas.tremble?.(0, 0);
     canvas.stopPlea?.();
     applyTransform();
   }
@@ -185,10 +186,13 @@
     button.style.pointerEvents = 'none';
     button.disabled = true;
     const stale = performance.now() - lastMoveAt > 120;
-    fallVx = stale ? 0 : lastDragVx * 0.28;
-    fallVy = stale ? 35 : max(20, lastDragVy * 0.25);
+    const dir = x < 0 ? -1 : 1;
+    // Crisp recoil pop off the snapped cord + unmistakable tumbling rotation!
+    fallVx = stale ? dir * 68 : max(-260, min(260, lastDragVx * 0.25 + dir * 58));
+    fallVy = -95;
     fallRot = 0;
-    fallSpin = (x < 0 ? -1 : 1) * (0.42 + random() * 0.28);
+    fallSpin = dir * (5.8 + random() * 2.4);
+    canvas.style.transformOrigin = '50% 50%';
     wake();
   }
 
@@ -334,22 +338,39 @@
       }
     }
 
-    // 2. Trembling & escalating panic shiver while held at max-distance strain.
+    // 2. Trembling, CRT static crackle & escalating red danger screen while at max-distance strain.
     if (strainState !== 'idle' && !cut && grab) {
       const prog =
         strainState === 'counting' && snapDue > strainStart
           ? max(0, min(1, (now - strainStart) / (snapDue - strainStart)))
-          : 0.18;
-      const amp = 3.6 + prog * 4.4;
+          : 0.08;
+      const amp = 3.8 + prog * 4.8;
       jx = (random() - 0.5) * amp;
       jy = (random() - 0.5) * amp;
       applyTransform();
-      canvas.tremble?.(0.45 + prog * 0.55);
+      root.style.setProperty('--strain', prog.toFixed(3));
+      canvas.tremble?.(0.45 + prog * 0.55, prog);
+      canvas.setStrainGain?.(prog);
       measure();
     } else if (jx || jy) {
       jx = jy = 0;
       applyTransform();
-      canvas.tremble?.(0);
+      root.style.setProperty('--strain', '0');
+      canvas.tremble?.(0, 0);
+    }
+
+    // 2b. Apply physical cord-tension torque angle whenever pulled away from the wall hole.
+    if (!cut && !falling && !sunk) {
+      const pullDist = hypot(x, y);
+      if (pullDist > 4) {
+        const baseT = max(0, min(1, (pullDist - snap * 0.1) / (snap * 0.9)));
+        const tension = strainState !== 'idle' ? 1 : baseT * baseT * (3 - 2 * baseT);
+        canvas.cordPull?.(-x / pullDist, -y / pullDist, tension);
+      } else {
+        canvas.cordPull?.(0, 0, 0);
+      }
+    } else {
+      canvas.cordPull?.(0, 0, 0);
     }
 
     // 3. Post-snap gravity drop -> "풍덩!" sea splash -> sink & disappear.
@@ -436,7 +457,7 @@
     }
   }
 
-  // The break: short frayed stub stays in the hole, torn tail leaves with the dead CRT.
+  // The break: immediately releases drag and sends the dead CRT spinning down into the sea!
   function tear() {
     if (cut) return;
     cut = true;
@@ -444,8 +465,18 @@
     clearTimeout(snapTimer);
     snapTimer = 0;
     jx = jy = 0;
+    if (grab) {
+      try {
+        button.releasePointerCapture(grab.id);
+      } catch {}
+      grab = null;
+    }
+    dragged = false;
+    panel.classList.remove('dragging');
     applyTransform();
-    canvas.tremble?.(0);
+    root.style.setProperty('--strain', '0');
+    canvas.tremble?.(0, 0);
+    canvas.cordPull?.(0, 0, 0);
 
     const p = ropes[0].points,
       at = 8,
@@ -462,7 +493,7 @@
     for (const q of ropes[1].points.slice(0, 3)) (q.ox = q.x - (dx / d) * 8), (q.oy = q.y - (dy / d) * 8);
     spawnSparks(where.x, where.y);
     canvas.dispatchEvent(new Event('zap'));
-    if (!grab) startFall();
+    startFall();
     wake();
   }
 

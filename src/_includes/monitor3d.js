@@ -417,9 +417,19 @@
     queued = false,
     last = 0,
     away = false,
+    awayAt = 0,
+    rhythmMix = 0,
     pointer,
     seen,
-    shiver = 0;
+    shiver = 0,
+    strainProg = 0,
+    faceDirty = false,
+    pullDx = 0,
+    pullDy = 0,
+    pullTension = 0,
+    pullYaw = 0,
+    pullPitch = 0,
+    pullRoll = 0;
 
   // The last frame of the case is cached after the flyback flash. Only the
   // wisps need repainting after that, at 12 Hz. Unplugging cuts power cleanly
@@ -699,16 +709,9 @@
     const t = max(0, (now - boot) * 0.001);
     if (t >= 5) return rise(now);
     paint(t);
-    const u = max(0, min(1, (t - 2.2) / 2.4)),
-      up = u * u * (3 - 2 * u),
-      shake = t > 4.3 && t < 4.85 ? 0.04 * sin(t * 95) * ((4.85 - t) / 0.55) : 0;
     zbuf = null;
-    renderPose(
-      yaw + (homeYaw - yaw) * up + shake * 0.5,
-      0.4 + (homePitch - 0.4) * up,
-      roll * (1 - up) + shake,
-      last ? min(0.05, (now - last) * 0.001) : 1 / 60,
-    );
+    // Lock monitor angle straight-on & fixed throughout the entire 5s boot sequence.
+    renderPose(0, 0, 0, 0);
     last = now;
     if (t < 0.9) {
       still = pixels.slice();
@@ -720,15 +723,20 @@
   }
   function rise(now) {
     face.set(faceArt);
+    glass.set(glassArt);
+    faceDirty = false;
     boot = null;
     burnt = false;
     still = start = burst = undefined;
-    yaw = targetYaw = homeYaw;
-    pitch = targetPitch = homePitch;
+    yaw = targetYaw = 0;
+    pitch = targetPitch = 0;
     roll = targetRoll = 0;
-    // Awake: it turns straight to wherever you are, plates perking up.
-    if (away) targetYaw = -Math.PI;
-    else pointer = seen;
+    // Awake: returns to forward rhythm if mouse is outside, or snaps straight to cursor.
+    if (away) {
+      awayAt = now;
+      rhythmMix = 0;
+      targetYaw = targetPitch = targetRoll = 0;
+    } else pointer = seen;
     left.vr = right.vr = 8;
     left.vp = right.vp = -2.4;
     active = true;
@@ -787,20 +795,103 @@
       pointer = null;
     }
     const dt = last ? min(0.05, (now - last) * 0.001) : 1 / 60;
-    // Turns its back slowly when left alone; snaps round when you return.
-    const k = 1 - exp((away ? -1.6 : -11) * dt);
+    if (away) {
+      rhythmMix = min(1, rhythmMix + dt * 2.8);
+      // Face forward and groove rhythmically with 3D head tilt (roll), nod (pitch), and slight yaw sway.
+      const beat = ((now - awayAt) * 0.001 * Math.PI * 2) / 1.04; // ~115 BPM groove cycle
+      const s = sin(beat);
+      targetYaw = sin(beat + 0.35) * 0.12 * rhythmMix;
+      targetPitch = (0.015 - abs(s) * 0.075 + cos(beat * 2) * 0.042) * rhythmMix;
+      targetRoll = s * 0.155 * rhythmMix;
+    } else {
+      rhythmMix = max(0, rhythmMix - dt * 6);
+    }
+    const k = 1 - exp((away ? -6.5 : -11) * dt);
     yaw += (targetYaw - yaw) * k;
     pitch += (targetPitch - pitch) * k;
     roll += (targetRoll - roll) * k;
-    const jRoll = shiver ? (Math.random() - 0.5) * 0.09 * shiver : 0;
-    const jPitch = shiver ? (Math.random() - 0.5) * 0.06 * shiver : 0;
+
+    // Physical power-cord tension torque: rear-bottom port gets yanked toward the hole,
+    // visibly tilting & turning the monitor proportionally to cord pull tension.
+    const pk = 1 - exp(-14 * dt);
+    const gPullYaw = -pullDx * 0.46 * pullTension;
+    const gPullPitch = -pullDy * 0.36 * pullTension;
+    const gPullRoll = -pullDx * 0.32 * pullTension;
+    pullYaw += (gPullYaw - pullYaw) * pk;
+    pullPitch += (gPullPitch - pullPitch) * pk;
+    pullRoll += (gPullRoll - pullRoll) * pk;
+
+    const jRoll = shiver ? (Math.random() - 0.5) * 0.1 * shiver : 0;
+    const jPitch = shiver ? (Math.random() - 0.5) * 0.065 * shiver : 0;
     if (shiver) {
-      left.vr += (Math.random() - 0.5) * 2.4 * shiver;
-      right.vr += (Math.random() - 0.5) * 2.4 * shiver;
+      left.vr += (Math.random() - 0.5) * 2.6 * shiver;
+      right.vr += (Math.random() - 0.5) * 2.6 * shiver;
     }
+
+    // Escalating CRT crackling RF static ("치직 치지직") + progressive crimson danger screen tint!
+    if (shiver > 0.01 || strainProg > 0.01) {
+      faceDirty = true;
+      face.set(faceArt);
+      const p = max(0.08, strainProg);
+      const pulse = 0.5 + 0.5 * sin(now * 0.036);
+      const burst = Math.random() < 0.28 + p * 0.48;
+      // Horizontal sync-tear & RF snow bands across the 128×96 CRT face.
+      const bands = 2 + ((p * 6 + (burst ? 4 : 0)) | 0);
+      for (let b = 0; b < bands; b++) {
+        const y0 = (Math.random() * 94) | 0;
+        const bh = 1 + ((Math.random() * (2 + p * 5)) | 0);
+        const shift = ((Math.random() - 0.5) * (8 + p * 28)) | 0;
+        const crackle = Math.random() < 0.45 + p * 0.35;
+        for (let row = y0; row < min(96, y0 + bh); row++) {
+          const base = row * 128;
+          if (crackle) {
+            for (let col = 0; col < 128; col++) {
+              const r = Math.random();
+              if (r < 0.35 + p * 0.5) face[base + col] = r < 0.18 + p * 0.25 ? 248 : 34;
+            }
+          } else if (shift) {
+            for (let col = 0; col < 128; col++) {
+              const src = (col + shift + 128) & 127;
+              face[base + col] = faceArt[base + src];
+            }
+          }
+        }
+      }
+      // Fine crackling static flecks across the glass.
+      const flecks = (80 + p * 680) | 0;
+      for (let f = 0; f < flecks; f++) {
+        const idx = (Math.random() * face.length) | 0;
+        face[idx] = Math.random() > 0.42 ? 250 : 28;
+      }
+      // Progressively redden the CRT screen phosphor LUT as snap approaches.
+      const red = min(1, 0.14 + p * 0.8 + pulse * 0.08 * p);
+      for (let i = 0; i < 256; i++) {
+        const orig = glassArt[i];
+        const r0 = orig & 255,
+          g0 = (orig >>> 8) & 255,
+          b0 = (orig >>> 16) & 255;
+        const rn = min(255, (r0 + red * (252 - r0) * 0.66) | 0);
+        const gn = max(0, (g0 * (1 - red * 0.72)) | 0);
+        const bn = max(0, (b0 * (1 - red * 0.8)) | 0);
+        glass[i] = 0xff000000 | (bn << 16) | (gn << 8) | rn;
+      }
+    } else if (faceDirty) {
+      face.set(faceArt);
+      glass.set(glassArt);
+      faceDirty = false;
+    }
+
+    const lookScale = 1 - pullTension * 0.42;
+    const finalYaw = yaw * lookScale + pullYaw;
+    const finalPitch = pitch * lookScale + pullPitch + jPitch;
+    const finalRoll = roll * lookScale + pullRoll + jRoll;
+    const pullSettling = abs(pullYaw - gPullYaw) + abs(pullPitch - gPullPitch) + abs(pullRoll - gPullRoll) > 0.0008;
     active =
-      renderPose(yaw, pitch + jPitch, roll + jRoll, dt) ||
+      renderPose(finalYaw, finalPitch, finalRoll, dt) ||
+      away ||
       shiver > 0.01 ||
+      strainProg > 0.01 ||
+      pullSettling ||
       abs(targetYaw - yaw) + abs(targetPitch - pitch) + abs(targetRoll - roll) > 0.0008;
     if (!active) renderPose((yaw = targetYaw), (pitch = targetPitch), (roll = targetRoll), 0);
     last = active ? now : 0;
@@ -814,13 +905,19 @@
   }
 
   function aim(event) {
-    away = event.type === 'mouseleave';
+    const leaving = event.type === 'mouseleave';
+    if (leaving && !away) {
+      awayAt = performance.now();
+      rhythmMix = 0;
+    }
+    away = leaving;
     seen = away ? null : event;
     if (unplugged || burnt) return;
     pointer = seen;
     if (away) {
-      targetYaw = yaw < 0 ? -Math.PI : Math.PI;
-      targetPitch = targetRoll = 0;
+      targetYaw = 0;
+      targetPitch = 0;
+      targetRoll = 0;
     }
     wake();
   }
@@ -834,8 +931,16 @@
 
   canvas.kick = (off) => {
     if (unplugged || burnt) return;
+    if (faceDirty) {
+      face.set(faceArt);
+      glass.set(glassArt);
+      faceDirty = false;
+    }
     burnt = off;
-    if (off) pointer = null;
+    if (off) {
+      pointer = null;
+      shiver = strainProg = 0;
+    }
     left.vr = right.vr = off ? 9 : 6;
     left.vp = right.vp = off ? -3 : 1.5;
     wake();
@@ -855,7 +960,10 @@
     // Only flash the phosphor collapse if the tube was actually powered/lit.
     cutLit = !burnt || boot !== null || !still;
     unplugged = true;
-    shiver = 0;
+    shiver = strainProg = 0;
+    pullDx = pullDy = pullTension = pullYaw = pullPitch = pullRoll = 0;
+    faceDirty = false;
+    glass.set(glassArt);
     burnt = false;
     boot = null;
     pointer = null;
@@ -876,10 +984,20 @@
     schedule();
   };
 
-  // Rapid shiver/tremble when pulled against max cord resistance.
-  canvas.tremble = (level) => {
+  // Rapid shiver/tremble + CRT RF crackle static + progressive crimson reddening during cord strain.
+  canvas.tremble = (level, prog = 0) => {
     shiver = unplugged || burnt ? 0 : max(0, min(1, level || 0));
-    if (shiver > 0) wake();
+    strainProg = unplugged || burnt ? 0 : max(0, min(1, prog || 0));
+    if (shiver > 0 || strainProg > 0 || faceDirty) wake();
+  };
+
+  // Physical cord-tension torque vector (dx, dy pointing from monitor toward hole; tension 0..1).
+  canvas.cordPull = (dx, dy, tension) => {
+    if (unplugged || burnt) return;
+    pullDx = dx || 0;
+    pullDy = dy || 0;
+    pullTension = max(0, min(1, tension || 0));
+    if (pullTension > 0.005 || abs(pullYaw) + abs(pullPitch) + abs(pullRoll) > 0.001) wake();
   };
 
   // Dragged about, the floating plates lag behind the case and swing back.
@@ -893,6 +1011,7 @@
 
   renderPose(yaw, pitch, roll, 0);
   canvas.dataset.ready = '1';
+  canvas.closest('.stage')?.classList.add('ready');
   window.addEventListener('pointermove', aim, { passive: true });
   window.addEventListener('pointerdown', aim, { passive: true });
   document.addEventListener('mouseleave', aim);

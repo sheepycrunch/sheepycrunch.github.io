@@ -1,5 +1,6 @@
 const { rm } = require('node:fs/promises');
 const { readFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
 const { resolve } = require('node:path');
 
 module.exports = function (eleventyConfig) {
@@ -24,6 +25,14 @@ module.exports = function (eleventyConfig) {
 
   // Add site data to global data
   eleventyConfig.addGlobalData("site", siteConfig);
+  eleventyConfig.addGlobalData(
+    "audioHash",
+    createHash("sha256").update(readFileSync(resolve(__dirname, "src/audio/zako.m4a"))).digest("hex").slice(0, 10),
+  );
+  eleventyConfig.addGlobalData(
+    "sfxHash",
+    createHash("sha256").update(readFileSync(resolve(__dirname, "src/audio/sfx.m4a"))).digest("hex").slice(0, 10),
+  );
 
   // Add passthrough copy
   eleventyConfig.addPassthroughCopy("src/images");
@@ -32,23 +41,6 @@ module.exports = function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy("src/fonts");
 
   if (!production) eleventyConfig.addPassthroughCopy("src/robots.txt");
-
-  // Codes '=' … '~' (61–126) represent eleven glyphs with six run lengths
-  // each. A decimal prefix adds groups of six. Neither digits nor the '/' grid
-  // separator can occur in the codes, so only the visible grid needs decoding.
-  const glyphs = '@ .:-%=+*#|';
-  eleventyConfig.addFilter('scanGrid', ({ grid80, grid64 }) => {
-    return [grid80, grid64].map((rows, i) => {
-      if (rows.length !== (i ? 24 : 30) ||
-          rows.some(row => row.length > (i ? 64 : 80) || /[^ .:=+*#%@-]/.test(row))) {
-        throw new Error('Invalid ASCII grid size or glyph');
-      }
-      return rows.join('|').replace(/(.)\1*/g, run => {
-        const n = run.length - 1;
-        return (Math.floor(n / 6) || '') + String.fromCharCode(61 + glyphs.indexOf(run[0]) * 6 + n % 6);
-      });
-    }).join('/');
-  });
 
   if (production) {
     const { minify } = require('html-minifier-terser');

@@ -27,6 +27,8 @@
   <link rel="icon" sizes="48x48" href="/favicon.ico">
   <link rel="icon" sizes="32x32" href="/images/favicon-32.png">
   <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+  <link rel="preload" href="/audio/zako.m4a?v={{ audioHash }}" as="fetch" crossorigin>
+  <link rel="preload" href="/audio/sfx.m4a?v={{ sfxHash }}" as="fetch" crossorigin>
   <script>
     // Defer the CSS still until the renderer has had a chance to draw.
     (() => {
@@ -41,6 +43,7 @@
 </head>
 <body>
   <canvas id="atmo" aria-hidden="true"></canvas>
+  {% include "volume.njk" %}
   <main>
     {% if not missing %}
     <div class="sky">
@@ -58,7 +61,6 @@
       </a>
       {% endif %}
       <div class="object screen">
-        <pre aria-hidden="true" data-scan="{{ ascii.monitor | scanGrid }}"></pre>
         <canvas id="monitor3d" width="320" height="240" role="img" aria-label="표정이 그려진 흰색 CRT 모니터"></canvas>
         <button id="monitor" type="button" aria-label="CRT 모니터"></button>
       </div>

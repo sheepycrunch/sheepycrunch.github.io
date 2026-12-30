@@ -1,47 +1,228 @@
 (() => {
-  const { sin, cos, exp, random } = Math;
-  const root = document.documentElement;
+  const { sin, cos, random, max, min } = Math;
   const button = document.getElementById('monitor');
-  const panel = button.parentElement;
   const canvas = document.getElementById('monitor3d');
+  if (!button || !canvas) return;
+  const panel = button.parentElement;
+  const volWrap = document.querySelector('.vol');
+  const muteBtn = document.getElementById('mute');
+  const muteIcon = document.getElementById('muteIcon');
+  const volSlider = document.getElementById('volume');
   let bounce;
 
-  // One AAC sprite, fetched and decoded only on first use. During a cold load
-  // only the latest click is allowed to start a sound.
-  // Timestamps come from src/_data/voice.json (written by pack_zako_sprite.py).
+  // Content-hashed AAC sprite URLs prevent stale browser caches.
+  const audioUrl = '/audio/zako.m4a?v={{ audioHash }}';
+  const sfxUrl = '/audio/sfx.m4a?v={{ sfxHash }}';
+  // Voice timestamps from src/_data/voice.json; real SFX slices from src/_data/sfx.json.
   const lines = {{ voice.lines | dump | safe }};
-  // What it says on coming back to life (やーばっ！しぬっとおもーったー！), the
-  // seventh take in the same sprite: [start, length] in seconds.
   const reviveLine = {{ voice.reviveLine | dump | safe }};
-  // What it pleads when pulled to max cord strain (死ぬ〜 マジで死んじゃう〜):
-  // the eighth take in the same sprite: [start, length] in seconds.
   const pleaLine = {{ voice.pleaLine | dump | safe }};
-  // A dry pressure pulse, arcing transients and a falling flyback whine.
-  // Synthesize only once, directly into a short mono Web Audio buffer.
-  function pop() {
-    const buffer = audio.createBuffer(1, 14400, 24000);
-    const samples = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) {
-      const t = i / 24000;
-      const thump = 0.53 * exp(-18 * t) * sin(350 * t + 28 * (1 - exp(-55 * t)));
-      const spark = (random() - 0.5) * (0.48 * exp(-29 * t) + 0.32 * exp(-10 * t - 245 * (t % 0.057)));
-      samples[i] = thump + spark + 0.055 * exp(-7 * t) * sin(3350 * (1 - exp(-8 * t)));
+  const sfx = {{ sfx | dump | safe }};
+
+  // ---- Shared top-right volume bar + pixel speaker mute button --------------
+  const VOL_KEY = 'sheepycrunch:vol';
+  const MUTE_KEY = 'sheepycrunch:muted';
+  let vol = 1,
+    muted = false,
+    lastNonZero = 0.7;
+  try {
+    const savedV = parseFloat(localStorage.getItem(VOL_KEY));
+    if (Number.isFinite(savedV)) vol = max(0, min(1, savedV));
+    if (vol > 0.01) lastNonZero = vol;
+    muted = localStorage.getItem(MUTE_KEY) === '1';
+  } catch {}
+
+  const effectiveGain = () => (muted ? 0 : vol);
+
+  function drawMuteIcon() {
+    if (!muteIcon) return;
+    const ctx = muteIcon.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, 12, 12);
+    const col = getComputedStyle(muteBtn || document.documentElement).color || '#14306e';
+    ctx.fillStyle = col;
+    const px = (x, y, w = 1, h = 1) => ctx.fillRect(x, y, w, h);
+    px(1, 4, 2, 4);
+    px(3, 3, 1, 6);
+    px(4, 2, 1, 8);
+    px(5, 1, 1, 10);
+    const g = effectiveGain();
+    if (g <= 0.001) {
+      px(7, 4); px(10, 4);
+      px(8, 5); px(9, 5);
+      px(8, 6); px(9, 6);
+      px(7, 7); px(10, 7);
+    } else {
+      px(7, 4); px(8, 5, 1, 2); px(7, 7);
+      if (g > 0.45) {
+        px(9, 2); px(10, 3); px(10, 4, 1, 4); px(10, 8); px(9, 9);
+      }
     }
-    return buffer;
   }
+
   let audio,
+    master,
     recording,
     decoded,
+    sfxLoading,
+    sfxDecoded,
     voice,
+    strainSrc,
+    strainGainNode,
     last = -1,
     clicks = 0,
     zaps = 0,
     reviveGen = 0,
     pleaGen = 0,
     pleaPlaying = false,
+    pendingRevive = false,
+    reviveTimer = 0,
+    suspendTimer = 0,
     deadTimer = 0,
     ariaTimer = 0,
     unlockTimer = 0;
+
+  function syncVolumeUI() {
+    const silent = effectiveGain() <= 0.001;
+    if (volSlider) volSlider.value = String(Math.round(vol * 100));
+    if (muteBtn) {
+      muteBtn.setAttribute('aria-pressed', String(silent));
+      muteBtn.setAttribute('aria-label', silent ? '음소거 해제' : '음소거');
+      muteBtn.title = silent ? '음소거 해제' : '음소거';
+    }
+    if (volWrap) volWrap.classList.toggle('muted', silent);
+    if (master && audio) master.gain.setValueAtTime(effectiveGain(), audio.currentTime);
+    drawMuteIcon();
+  }
+  function saveVolume() {
+    try {
+      localStorage.setItem(VOL_KEY, String(vol));
+      localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+    } catch {}
+  }
+
+  if (volSlider) {
+    volSlider.addEventListener('input', () => {
+      vol = max(0, min(1, Number(volSlider.value) / 100));
+      if (vol > 0.01) {
+        lastNonZero = vol;
+        muted = false;
+      }
+      syncVolumeUI();
+      saveVolume();
+    });
+  }
+  if (muteBtn) {
+    muteBtn.addEventListener('click', () => {
+      if (muted || vol <= 0.001) {
+        muted = false;
+        if (vol <= 0.001) vol = lastNonZero || 0.7;
+      } else {
+        muted = true;
+      }
+      syncVolumeUI();
+      saveVolume();
+    });
+  }
+  syncVolumeUI();
+  new MutationObserver(drawMuteIcon).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-mode'],
+  });
+
+  // ---- Web Audio engine (preloaded voice + real recorded SFX sprites) -------
+
+  function getAudio() {
+    if (!audio) {
+      audio = new AudioContext();
+      master = audio.createGain();
+      master.gain.value = effectiveGain();
+      master.connect(audio.destination);
+    }
+    return audio;
+  }
+
+  async function ensureAudio() {
+    const ctx = getAudio();
+    clearTimeout(suspendTimer);
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {}
+    }
+    return ctx;
+  }
+
+  function scheduleSuspend() {
+    clearTimeout(suspendTimer);
+    if (!audio || voice || strainSrc || zaps || pendingRevive || pleaPlaying) return;
+    suspendTimer = setTimeout(() => {
+      if (audio && !voice && !strainSrc && !zaps && !pendingRevive && !pleaPlaying && audio.state === 'running') {
+        audio.suspend().catch(() => {});
+      }
+    }, 2500);
+  }
+
+  // Eagerly fetch both AAC byte buffers on page load (zero user gesture required!).
+  let rawVoiceBytes = null;
+  let rawSfxBytes = null;
+  function fetchVoiceBytes() {
+    return (rawVoiceBytes ||= fetch(audioUrl)
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      })
+      .catch((err) => {
+        rawVoiceBytes = null;
+        throw err;
+      }));
+  }
+  function fetchSfxBytes() {
+    return (rawSfxBytes ||= fetch(sfxUrl)
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      })
+      .catch((err) => {
+        rawSfxBytes = null;
+        throw err;
+      }));
+  }
+  fetchVoiceBytes().catch(() => {});
+  fetchSfxBytes().catch(() => {});
+
+  function loadVoice() {
+    const ctx = getAudio();
+    return (recording ||= fetchVoiceBytes()
+      .then((b) => ctx.decodeAudioData(b.slice(0)))
+      .then((b) => (decoded = b))
+      .catch((err) => {
+        recording = null;
+        throw err;
+      }));
+  }
+  function loadSfx() {
+    const ctx = getAudio();
+    return (sfxLoading ||= fetchSfxBytes()
+      .then((b) => ctx.decodeAudioData(b.slice(0)))
+      .then((b) => (sfxDecoded = b))
+      .catch((err) => {
+        sfxLoading = null;
+        throw err;
+      }));
+  }
+
+  function warmAudio() {
+    try {
+      const ctx = getAudio();
+      clearTimeout(suspendTimer);
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (!decoded) loadVoice().catch(() => {});
+      if (!sfxDecoded) loadSfx().catch(() => {});
+    } catch {}
+  }
+  button.addEventListener('pointerdown', warmAudio, { passive: true });
+
   function stopVoice() {
     pleaPlaying = false;
     if (!voice) return;
@@ -54,92 +235,177 @@
     } catch {}
     voice = null;
   }
-  function load() {
-    return (recording ||= fetch('/audio/zako.m4a')
-      .then((r) => r.arrayBuffer())
-      .then((b) => audio.decodeAudioData(b))
-      .then((b) => (decoded = b)));
+
+  function stopStrainNoise() {
+    if (!strainSrc) return;
+    try {
+      strainSrc.stop();
+    } catch {}
+    try {
+      strainSrc.disconnect();
+    } catch {}
+    try {
+      strainGainNode?.disconnect();
+    } catch {}
+    strainSrc = null;
+    strainGainNode = null;
   }
+
+  async function startStrainNoise(gen) {
+    try {
+      const ctx = await ensureAudio();
+      const buf = sfxDecoded || (await loadSfx());
+      if (gen !== pleaGen || life !== 'alive') return;
+      stopStrainNoise();
+      const [start, dur] = sfx.strain;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.loopStart = start;
+      src.loopEnd = start + dur;
+      const g = ctx.createGain();
+      g.gain.value = 0.24;
+      src.connect(g);
+      g.connect(master);
+      strainSrc = src;
+      strainGainNode = g;
+      src.start(0, start);
+    } catch {}
+  }
+
+  canvas.setStrainGain = (prog) => {
+    if (strainGainNode && audio) {
+      const level = 0.24 + max(0, min(1, prog || 0)) * 0.34;
+      strainGainNode.gain.setTargetAtTime(level, audio.currentTime, 0.04);
+    }
+  };
+
+  async function playSfx(name, gain = 1) {
+    const slice = sfx[name];
+    if (!slice) return;
+    try {
+      const ctx = await ensureAudio();
+      const buf = sfxDecoded || (await loadSfx());
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      src.connect(g);
+      g.connect(master);
+      zaps++;
+      src.onended = () => {
+        if (!--zaps) scheduleSuspend();
+      };
+      src.start(0, slice[0], slice[1]);
+    } catch {
+      scheduleSuspend();
+    }
+  }
+
   async function sound(id, boom) {
-    // Release the audio device at rest. A stopped take must never suspend
-    // the next one, even if both ended events arrive in the same frame.
-    function idle() {
-      if (audio && id === clicks && !zaps) audio.suspend().catch(() => {});
+    if (boom) {
+      stopVoice();
+      stopStrainNoise();
+      playSfx('boom', 0.92);
+      return;
     }
     try {
-      audio ||= new AudioContext();
+      const ctx = await ensureAudio();
       stopVoice();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-      let data = boom ? pop() : decoded;
+      let data = decoded;
       if (!data) {
-        data = await load();
+        data = await loadVoice();
         if (id !== clicks || life === 'unplugged') return;
         stopVoice();
       }
       if (id !== clicks || life === 'unplugged') return;
-      const next = audio.createBufferSource();
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+      const next = ctx.createBufferSource();
       next.buffer = data;
       next.onended = () => {
         if (voice === next) voice = null;
-        idle();
+        scheduleSuspend();
       };
-      next.connect(audio.destination);
+      next.connect(master);
       voice = next;
-      if (boom) next.start();
-      else {
-        const n = lines.length;
-        last = (last + 1 + ((random() * (last < 0 ? n : n - 1)) | 0)) % n;
-        next.start(0, ...lines[last]);
-      }
+      const n = lines.length;
+      last = (last + 1 + ((random() * (last < 0 ? n : n - 1)) | 0)) % n;
+      next.start(0, ...lines[last]);
     } catch {
-      // Visual feedback works independently of Web Audio and AAC availability.
-      idle();
+      scheduleSuspend();
     }
   }
 
-  // The comeback line is booked on the audio clock while the click is still a
-  // user gesture, so it lands with the face even if timers are throttled.
+  // Revival voice (やーばっ！しぬっとおもーったー！): keep AudioContext awake
+  // throughout the 5s BIOS warmup so audio.suspend() can never freeze or drop it.
   async function comeback(wait) {
     const due = performance.now() + wait;
     const gen = ++reviveGen;
+    clearTimeout(reviveTimer);
+    pendingRevive = true;
+    playSfx('boot', 0.65);
     try {
-      audio ||= new AudioContext();
+      const ctx = await ensureAudio();
       stopVoice();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-      const buffer = decoded || (await load());
-      if (gen !== reviveGen || life !== 'reviving') return;
-      const next = audio.createBufferSource();
-      next.buffer = buffer;
-      next.onended = () => {
-        if (voice === next) voice = null;
-        if (!voice && !zaps) audio.suspend().catch(() => {});
-      };
-      next.connect(audio.destination);
-      voice = next;
-      next.start(audio.currentTime + Math.max(0, due - performance.now()) / 1000, ...reviveLine);
-    } catch {}
+      const buffer = decoded || (await loadVoice());
+      if (gen !== reviveGen || life !== 'reviving') {
+        pendingRevive = false;
+        scheduleSuspend();
+        return;
+      }
+      const delay = max(0, due - performance.now());
+      reviveTimer = setTimeout(async () => {
+        if (gen !== reviveGen || life !== 'reviving') {
+          pendingRevive = false;
+          scheduleSuspend();
+          return;
+        }
+        try {
+          if (ctx.state === 'suspended') await ctx.resume();
+          if (gen !== reviveGen || life !== 'reviving') return;
+          stopVoice();
+          const next = ctx.createBufferSource();
+          next.buffer = buffer;
+          next.onended = () => {
+            if (voice === next) voice = null;
+            pendingRevive = false;
+            scheduleSuspend();
+          };
+          next.connect(master);
+          voice = next;
+          next.start(0, ...reviveLine);
+        } catch {
+          pendingRevive = false;
+          scheduleSuspend();
+        }
+      }, delay);
+    } catch {
+      pendingRevive = false;
+      scheduleSuspend();
+    }
   }
 
-  // Cord-pull plea voice: cancels any prior click voice, decodes if cold, plays
-  // pleaLine when alive, and calls onStarted(durationMs) at exact playback start.
+  // Cord-pull plea voice + real TV/electrical crackling static loop underneath!
   canvas.plea = async (onStarted) => {
     const gen = ++pleaGen;
     clicks++;
     const durMs = pleaLine[1] * 1000;
     if (life === 'unplugged') return;
-    // If the monitor is already off/overheated or mid-reboot, count without speaking.
     if (life !== 'alive') {
       onStarted?.(durMs);
       return;
     }
+    startStrainNoise(gen);
     try {
-      audio ||= new AudioContext();
+      const ctx = await ensureAudio();
       stopVoice();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-      const buffer = decoded || (await load());
+      const buffer = decoded || (await loadVoice());
+      if (gen !== pleaGen || life !== 'alive') return;
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
       if (gen !== pleaGen || life !== 'alive') return;
       stopVoice();
-      const next = audio.createBufferSource();
+      const next = ctx.createBufferSource();
       next.buffer = buffer;
       pleaPlaying = true;
       next.onended = () => {
@@ -147,9 +413,9 @@
           voice = null;
           pleaPlaying = false;
         }
-        if (!voice && !zaps) audio.suspend().catch(() => {});
+        scheduleSuspend();
       };
-      next.connect(audio.destination);
+      next.connect(master);
       voice = next;
       next.start(0, ...pleaLine);
       onStarted?.(durMs);
@@ -159,115 +425,46 @@
   };
   canvas.stopPlea = () => {
     pleaGen++;
+    stopStrainNoise();
     if (pleaPlaying) {
       stopVoice();
-      if (audio && !voice && !zaps) audio.suspend().catch(() => {});
     }
+    scheduleSuspend();
   };
 
-  // Procedural Web Audio "풍덩!" sea splash: hollow plunge thump + rising
-  // Minnaert water-bubble chirp + bubbly spray burst + secondary droplets.
+  // Real recorded heavy-object water plunge SFX from sfx-library.
   canvas.addEventListener('splash', () => {
     if (navigator.userActivation?.hasBeenActive === false) return;
-    try {
-      audio ||= new AudioContext();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-      const sr = 24000,
-        len = Math.floor(sr * 0.68);
-      const buffer = audio.createBuffer(1, len, sr);
-      const samples = buffer.getChannelData(0);
-      let lp = 0,
-        phPlop = 0,
-        phBub = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / sr;
-        // 1. Hollow plunge thump ("풍-").
-        const fPlop = 195 * exp(-18 * t) + 74;
-        phPlop += (Math.PI * 2 * fPlop) / sr;
-        const plop = 0.48 * exp(-13 * t) * sin(phPlop);
-        // 2. Classic rising bubble chirp ("-덩!") peaking around 45-130ms.
-        const bt = Math.max(0, t - 0.032);
-        const fBub = 175 + 460 * (1 - exp(-22 * bt));
-        phBub += (Math.PI * 2 * fBub) / sr;
-        const bubble = t > 0.032 ? 0.36 * exp(-16 * bt) * (1 - exp(-120 * bt)) * sin(phBub) : 0;
-        // 3. Bubbly filtered splash spray.
-        const white = random() * 2 - 1;
-        lp += 0.24 * (white - lp);
-        const sprayEnv = t < 0.02 ? t / 0.02 : exp(-5.6 * (t - 0.02));
-        const mod = 0.68 + 0.32 * sin(t * 95 + sin(t * 31) * 2.5);
-        const spray = lp * sprayEnv * mod * 0.52;
-        // 4. Tiny trailing water droplet blips.
-        let drops = 0;
-        for (const [dt0, df] of [
-          [0.16, 780],
-          [0.24, 1080],
-          [0.33, 640],
-          [0.43, 940],
-        ]) {
-          const d = t - dt0;
-          if (d > 0 && d < 0.045) drops += 0.11 * exp(-65 * d) * sin(Math.PI * 2 * (df + 380 * d) * d);
-        }
-        samples[i] = Math.max(-0.98, Math.min(0.98, plop + bubble + spray + drops));
-      }
-      const src = audio.createBufferSource();
-      src.buffer = buffer;
-      src.connect(audio.destination);
-      zaps++;
-      src.onended = () => {
-        if (!--zaps && !voice) audio.suspend().catch(() => {});
-      };
-      src.start();
-    } catch {}
+    playSfx('splash', 0.95);
   });
 
-  // A torn power cable permanently cuts power (silencing voice, timers, effects
-  // and revival) and spits a fifth of a second of electrical crackle.
+  // Real recorded electrical arc zap SFX + permanent unplugged state on cord snap.
   canvas.addEventListener('zap', () => {
     be('unplugged');
     clicks++;
     reviveGen++;
     pleaGen++;
+    pendingRevive = false;
     recent = [];
+    clearTimeout(reviveTimer);
     clearTimeout(deadTimer);
     clearTimeout(ariaTimer);
     clearTimeout(unlockTimer);
-    cancelAnimationFrame(panel.scanFrame);
-    panel.dataset.state = 'complete';
-    panel.style.removeProperty('--shown');
     panel.classList.add('off');
     stopVoice();
+    stopStrainNoise();
     stopEffects();
     canvas.setAttribute('aria-label', '전원이 끊긴 CRT 모니터');
     button.setAttribute('aria-label', '전원이 끊긴 CRT 모니터');
     canvas.unplug?.();
     if (navigator.userActivation?.hasBeenActive === false) return;
-    try {
-      audio ||= new AudioContext();
-      if (audio.state === 'suspended') audio.resume().catch(() => {});
-      const buffer = audio.createBuffer(1, 4800, 24000);
-      const samples = buffer.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) {
-        const t = i / 24000;
-        const spark = (random() - 0.5) * (sin(700 * t) * sin(1900 * t) > 0.1 ? 0.8 : 0.08);
-        samples[i] = spark * exp(-19 * t) + 0.22 * exp(-60 * t) * sin(2600 * t);
-      }
-      const spit = audio.createBufferSource();
-      spit.buffer = buffer;
-      spit.connect(audio.destination);
-      zaps++;
-      spit.onended = () => {
-        if (!--zaps && !voice) audio.suspend().catch(() => {});
-      };
-      spit.start();
-    } catch {}
+    playSfx('zap', 0.9);
   });
 
   // Each code packs one horizontal and one vertical pixel run (-4…4).
-  // The contour follows all 1,945 ink pixels of the original heart mask.
   let outline;
   function burst() {
     if (!panel.animate) return;
-    // Read the monitor center before starting or restarting the bounce.
     const box = panel.getBoundingClientRect();
     outline ??=
       'path("M110 10' +
@@ -289,8 +486,6 @@
       400,
     );
 
-    // The radial cubic brakes to zero speed at 320 ms. Its inverse velocity
-    // curve grows one heart to full size at 90% of that interval, then holds.
     const heart = document.createElement('i');
     heart.className = 'heart';
     heart.style.clipPath = outline;
@@ -322,62 +517,7 @@
     document.querySelectorAll('.heart').forEach((node) => node.remove());
   }
 
-  // An ASCII row is allowed to end early. Measure the full 80ch / 64ch box,
-  // never the longest nonblank line. Both objects have the same size and font.
-  // Keep the alphabet and six run lengths in sync with Eleventy's scanGrid.
-  const grids = document.querySelectorAll('pre');
-  let rows;
-  function fit() {
-    const width = panel.offsetWidth;
-    const count = width <= 256 ? 24 : 30;
-    if (rows !== count) {
-      rows = count;
-      for (const pre of grids) {
-        pre.className = rows === 24 ? 'grid64' : 'grid80';
-        pre.textContent = pre.dataset.scan
-          .split('/')
-          [rows === 24 ? 1 : 0].replace(/(\d*)(.)/g, (_, groups, c) => {
-            const token = c.charCodeAt(0) - 61;
-            return '@ .:-%=+*#\n'[(token / 6) | 0].repeat(1 + (token % 6) + groups * 6);
-          });
-      }
-    }
-    const advance = parseFloat(getComputedStyle(grids[0]).width);
-    if (advance) root.style.setProperty('--advance', width / advance);
-  }
-
-  function hold(el) {
-    el.style.setProperty('--shown', '0%');
-    el.dataset.state = 'waiting';
-  }
-
-  function reveal(el) {
-    if (el.scanFrame) cancelAnimationFrame(el.scanFrame);
-    const duration = 555;
-    let start,
-      previous = -1;
-
-    function finish() {
-      el.dataset.state = 'complete';
-      el.style.removeProperty('--shown');
-      el.scanFrame = 0;
-    }
-    function scan(now) {
-      start ??= now;
-      const row = Math.floor(((now - start) * rows) / duration);
-      if (row >= rows) return finish();
-      if (row >= 0 && row !== previous) {
-        if (previous < 0) el.dataset.state = 'scanning';
-        el.style.setProperty('--shown', (row * 100) / rows + '%');
-        previous = row;
-      }
-      el.scanFrame = requestAnimationFrame(scan);
-    }
-    hold(el);
-    el.scanFrame = requestAnimationFrame(scan);
-  }
-
-  // alive → (ten clicks inside a second) dying → dead → (click) reviving → alive.
+  // alive → (eight clicks inside a second) dying → dead → (click) reviving → alive.
   // Pulling the power cord snaps straight into permanent 'unplugged' from any state.
   let life,
     recent = [];
@@ -396,7 +536,6 @@
       canvas.setAttribute('aria-label', '표정이 그려진 흰색 CRT 모니터');
       button.setAttribute('aria-label', 'CRT 모니터');
     }, 5000);
-    // Clicks stay locked for eight seconds, then the count starts over.
     unlockTimer = setTimeout(() => {
       if (life !== 'reviving') return;
       recent = [];
@@ -409,10 +548,10 @@
     if (life === 'unplugged') return;
     if (life === 'dead') return revive();
     if (life !== 'alive') return;
-    // The tube overloads when this click is the tenth within the last second.
+    // The tube overloads when this click is the eighth within the last second (8 CPS).
     const now = performance.now();
     recent = recent.filter((t) => now - t <= 1000);
-    const boom = recent.push(now) >= 10;
+    const boom = recent.push(now) >= 8;
     sound(++clicks, boom);
     canvas.kick?.(boom);
     if (boom) {
@@ -421,10 +560,6 @@
       panel.classList.add('off');
       canvas.setAttribute('aria-label', '전원이 꺼진 CRT 모니터');
       stopEffects();
-      cancelAnimationFrame(panel.scanFrame);
-      panel.dataset.state = 'complete';
-      panel.style.removeProperty('--shown');
-      // Clicks still flying from the frenzy must not wake it straight back up.
       clearTimeout(deadTimer);
       deadTimer = setTimeout(() => {
         if (life !== 'dying') return;
@@ -435,11 +570,4 @@
     }
     burst();
   });
-
-  fit();
-  if (window.ResizeObserver) new ResizeObserver(fit).observe(panel);
-  else addEventListener('resize', fit);
-
-  // Frame zero is already resident. Don't tie it to an unrelated image decode.
-  if (canvas.dataset.ready) reveal(panel);
 })();
