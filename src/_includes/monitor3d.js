@@ -1,0 +1,523 @@
+// 320×240 software CRT. Sleeps at rest. After a blowout only the smoke moves.
+(() => {
+  const canvas = document.getElementById('monitor3d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return;
+  const { sqrt, min, max, abs, cos, sin, atan2, exp, ceil, hypot } = Math;
+  const frame = ctx.createImageData(320, 240);
+  const pixels = new Uint32Array(frame.data.buffer);
+  // The palette uses little-endian RGBA packing. Fall back to the still elsewhere.
+  pixels[0] = 1;
+  if (frame.data[0] !== 1) return;
+
+  // One byte per texel. Interpolate brightness, then look up the packed RGBA color.
+  const plastic = new Uint32Array(256),
+    glass = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const white = i & 254;
+    plastic[i] = 0xff000000 | white | (white << 8) | (min(255, white + 3) << 16);
+    glass[i] = 0xff000000 | i | ((i + (i - 68) / 38 + 0.5) << 8) | ((i - 10 - (i - 68) / 77 + 0.5) << 16);
+  }
+
+  // Exact 1-bit 128×96 mask of the new drawing. Alternate ink/gap lengths from
+  // pixel 3503. Subtract ASCII 40 from each code. Zero runs extend long gaps.
+  const runs =
+    '*B-~(.,E.~/F1w1G+,.o-Z/f-~(~(~(~(~(~(~(7/~(,-C3w3C:0+O.38AB+-I--D?-.;*+H).E)+<))-3**4M<0+-+8+*-1+00I31*0+0)6*.,/+4/E.))6*/+I,.*7,G*,)6)0+J,.*6*))F*++5*/+L,-*6*M)7*/*N+-*6*L*6*/*P*.*5*M)6*/)R).*5*M)6*a0/)N)0/b9M9~(~(~(~(~(2)t)U)+)-)K)A)+*+*T***,)?),+,*@***+*U)+),*?2)*@*+),*U)**,)B,+,@***+*|).)@*+),)}).)~(J).)~(J*-)~(K)-)~(K)-)~(L)+*~(L)';
+  function texture(w, h, sample) {
+    const data = new Uint8Array(w * h);
+    for (let i = 0; i < data.length; i++) data[i] = sample(i % w, (i / w) | 0);
+    return data;
+  }
+  const face = texture(128, 96, (x, y) => {
+    const u = (x - 64) / 64,
+      v = (y - 48) / 48;
+    return 222 * (1 - 0.06 * (u * u + v * v));
+  });
+  for (let i = 0, p = 3503; i < runs.length; i++) {
+    const end = p + runs.charCodeAt(i) - 40;
+    if (!(i & 1)) face.fill(68, p, end);
+    p = end;
+  }
+  const chin = texture(128, 24, (x, y) => {
+    if (y < 3) return 188;
+    const ring = max(abs(x - 10), abs(y - 10));
+    if (ring === 2 || ring === 3) return 96;
+    if (y >= 11 && y <= 17 && x >= 82 && x < 118 && (x - 82) % 6 < 4) return 132;
+    return 222;
+  });
+  const louver = (y) => (y % 4 < 2 ? 109 : 243);
+  const cap = texture(120, 96, (x, y) => {
+    const u = abs(x - 59.5),
+      v = abs(y - 47.5);
+    return u > 2 && u < 39 && v > 2 && v < 39 ? louver(y) : 230;
+  });
+  const vents = texture(88, 145, (x, y) => {
+    if (x >= 11 && x < 85 && y >= 48 && y < 84) return louver(y);
+    if (x >= 4 && x < 85 && y >= 105 && y < 117) return louver(y);
+    return 227;
+  });
+  const side = texture(68, 128, (x, y) => {
+    if (x === 16 || x === 17) return 209;
+    if (x > 25 && x < 65 && y >= 48 && y < 92 && x % 4 < 2 && y % 4 < 2) return 183;
+    return 236;
+  });
+  const top = texture(128, 80, (x, y) => (x > 10 && x < 118 && x % 4 < 2 && y > 5 && y < 18 ? 148 : 233));
+  // Material 7 is the thin inner rim. It only varies along the v axis.
+  const textures = [null, face, chin, cap, vents, side, top];
+  const widths = [0, 128, 128, 120, 88, 68, 128, 2];
+
+  // Front box 1.66 × 1.28 × .68, taper .86 deep, chin .17 × .66.
+  // Side silhouette 1.54 / 1.45 = 1.062. The rear slope starts flush at y = .64.
+  const length = (x, y, z) => sqrt(x * x + y * y + z * z);
+  const doubles = (size) => new Float64Array(size);
+  const point = doubles(36 * 3);
+  let next = 0;
+  function ring(left, right, bottom, top, z) {
+    point.set([left, bottom, z, right, bottom, z, right, top, z, left, top, z], next);
+    next += 12;
+  }
+  ring(-0.83, 0.83, -0.64, 0.64, 0.46);
+  ring(-0.83, 0.83, -0.64, 0.64, -0.22);
+  ring(-0.7, 0.65, -0.5, 0.5, 0.46);
+  ring(-0.7, 0.65, -0.5, 0.5, 0.415);
+  ring(-0.7968, 0.7968, -0.81, 0.64, -0.22);
+  ring(-0.5976, 0.5976, -0.61, 0.35, -1.08);
+  ring(-0.7, 0.7, -0.81, -0.64, 0.44);
+  ring(-0.7968, 0.7968, -0.81, -0.64, -0.22);
+
+  // Centers of the side louvers and two banks of roof vents in model space.
+  point.set([-0.697, 0.02, -0.65, 0.697, 0.02, -0.65, -0.38, 0.39, -0.96, 0.38, 0.39, -0.96], next);
+
+  // CRT topology: 24 indexed quads (48 triangles). Only textured quads need
+  // an ABC + ACD split during rasterization. Last fields: tint, texture.
+  // The inset screen is occluded by the inner lip and bezel, in that order.
+  // prettier-ignore
+  const body = new Uint8Array([
+    12,13,14,15,100,1, 8,9,13,12,78,0, 9,10,14,13,78,0,
+    10,11,15,14,78,0, 11,8,12,15,78,0, 0,1,9,8,101,7,
+    1,2,10,9,101,7, 2,3,11,10,101,7, 3,0,8,11,101,7,
+    5,4,7,6,96,0, 3,2,6,7,103,0, 4,5,1,0,92,0,
+    4,0,3,7,99,5, 1,5,6,2,99,5
+  ]);
+  // prettier-ignore
+  const rear = new Uint8Array([
+    21,20,23,22,98,3, 19,18,22,23,102,6, 20,21,17,16,90,0,
+    20,16,19,23,96,4, 17,21,22,18,96,4
+  ]);
+  // prettier-ignore
+  const base = new Uint8Array([
+    24,25,26,27,100,2, 29,28,31,30,94,0, 28,29,25,24,88,0,
+    28,24,27,31,96,0, 25,29,30,26,96,0
+  ]);
+  // One thin, rigid triangular plate per side. Each has just one pivot.
+  // A duplicate last index lets the flat spans handle both triangles and quads.
+  // prettier-ignore
+  const plate = new Uint8Array([
+    36,37,38,38,105,0, 41,40,39,39,105,0,
+    36,39,40,37,92,0, 37,40,41,38,94,0, 38,41,39,36,100,0
+  ]);
+  const world = doubles(126),
+    x = doubles(42),
+    y = doubles(42),
+    iz = doubles(42);
+  function project(i, a, b, c) {
+    world[3 * i] = a;
+    world[3 * i + 1] = b;
+    world[3 * i + 2] = c;
+    const inv = (iz[i] = 1 / (4.45 - c));
+    x[i] = 160 + a * 304 * inv;
+    y[i] = 120 - b * 304 * inv;
+  }
+
+  // One pair of integer span limits per row. Flat quads need no split.
+  const edge = new Uint16Array(480);
+  function raster(a, b, c, d, second, mat, shade, color) {
+    const ax = x[a],
+      ay = y[a],
+      bx = x[b],
+      by = y[b],
+      cx = x[c],
+      cy = y[c];
+    const ux = bx - ax,
+      uy = by - ay,
+      vx = cx - ax,
+      vy = cy - ay;
+    const area = ux * vy - uy * vx;
+    if (area >= -0.05) return;
+
+    const tex = textures[mat],
+      palette = mat === 1 ? glass : plastic,
+      w = widths[mat],
+      z = iz[a];
+    let u0, v0, zx, zy, tx, ty, sx, sy;
+    if (mat) {
+      // 1/z, u/z and v/z are affine. Anchor vents to model height, so the
+      // slats stay straight across the diagonal of each tapered side.
+      const r = 1 / area,
+        dz = iz[b] - z,
+        ez = iz[c] - z;
+      // Stay just inside the last texel so the four taps need no clamping.
+      const width = w - 1.00000001,
+        height = mat === 7 ? 15 : tex.length / w - 1.00000001;
+      const flip = a === 4 || a === 20;
+      u0 = flip ? z * width : 0;
+      v0 = z * height * (mat === 4 ? (0.64 - point[3 * a + 1]) / 1.45 : 1);
+      const du = (flip ? 0 : iz[b] * width) - u0;
+      const eu = (flip === second ? iz[c] * width : 0) - u0;
+      const dv = iz[b] * height * (mat === 4 ? (0.64 - point[3 * b + 1]) / 1.45 : second ? 0 : 1) - v0;
+      const ev = (mat === 4 ? (iz[c] * height * (0.64 - point[3 * c + 1])) / 1.45 : 0) - v0;
+      zx = (dz * vy - ez * uy) * r;
+      zy = (ez * ux - dz * vx) * r;
+      tx = (du * vy - eu * uy) * r;
+      ty = (eu * ux - du * vx) * r;
+      sx = (dv * vy - ev * uy) * r;
+      sy = (ev * ux - dv * vx) * r;
+    }
+    // Enumerate an oriented perimeter, clipping rows at pixel centers.
+    let firstRow = 240,
+      stop = 0,
+      from = mat ? c : d;
+    for (let k = 0; k < (mat ? 3 : 4); k++) {
+      let l = from,
+        h = (from = k === 0 ? a : k === 1 ? b : k === 2 ? c : d);
+      const dir = y[l] > y[h] ? 240 : 0;
+      if (dir) {
+        const t = l;
+        l = h;
+        h = t;
+      }
+      const first = ceil(y[l] - 0.5),
+        end = ceil(y[h] - 0.5);
+      firstRow = min(firstRow, first);
+      stop = max(stop, end);
+      const slope = (x[h] - x[l]) / (y[h] - y[l]);
+      for (let row = first; row < end; row++) edge[dir + row] = x[l] + 0.5 + (row + 0.5 - y[l]) * slope;
+    }
+    for (let row = firstRow; row < stop; row++) {
+      const first = edge[row],
+        end = 320 * row + edge[row + 240];
+      let i = 320 * row + first;
+      if (!mat) {
+        while (i < end) pixels[i++] = color;
+        continue;
+      }
+      const dx = first + 0.5 - ax,
+        dy = row + 0.5 - ay;
+      let depth = z + zx * dx + zy * dy,
+        u = u0 + tx * dx + ty * dy,
+        v = v0 + sx * dx + sy * dy;
+      if (mat === 7) {
+        for (; i < end; i++, depth += zx, v += sx) {
+          pixels[i] = v >= 2 * depth ? color : palette[((84 + 152 * max(0, v / depth - 1)) * shade) | 0];
+        }
+        continue;
+      }
+      for (; i < end; i++, depth += zx, u += tx, v += sx) {
+        const inv = 1 / depth,
+          fx = u * inv,
+          fy = v * inv;
+        const ix = fx | 0,
+          iy = fy | 0,
+          f = fx - ix,
+          p = iy * w + ix;
+        const top = tex[p] + f * (tex[p + 1] - tex[p]);
+        const bottom = tex[p + w] + f * (tex[p + w + 1] - tex[p + w]);
+        pixels[i] = palette[((top + (fy - iy) * (bottom - top)) * shade) | 0];
+      }
+    }
+  }
+
+  function draw(faces) {
+    for (let i = 0; i < faces.length; i += 6) {
+      const a = faces[i],
+        b = faces[i + 1],
+        c = faces[i + 2],
+        d = faces[i + 3],
+        mat = faces[i + 5];
+      if ((x[b] - x[a]) * (y[c] - y[a]) >= (x[c] - x[a]) * (y[b] - y[a])) continue;
+      const j = 3 * a,
+        k = 3 * b,
+        l = 3 * c;
+      const u = world[k] - world[j],
+        v = world[k + 1] - world[j + 1],
+        w = world[k + 2] - world[j + 2];
+      const r = world[l] - world[j],
+        s = world[l + 1] - world[j + 1],
+        t = world[l + 2] - world[j + 2];
+      const nx = v * t - w * s,
+        ny = w * r - u * t,
+        nz = u * s - v * r,
+        inv = 1 / length(nx, ny, nz);
+      const dot = max(0, (-0.42 * nx + 0.6 * ny + 0.68 * nz) * inv);
+      const shade =
+        mat === 1 ? 0.93 + 0.08 * dot : ((0.755 + 0.08 * ny * inv + 0.245 * dot) * faces[i + 4]) / 100;
+      const color = plastic[min(255, (236 * shade) | 0)];
+      raster(a, b, c, d, false, mat, shade, color);
+      if (mat) raster(a, c, d, d, true, mat, shade, color);
+    }
+  }
+
+  // One two-axis spring pendulum for each floating plate. A moving pivot
+  // imparts the opposite change of velocity in the yaw-aligned swing plane.
+  function pendulum() {
+    return { roll: 0, pitch: 0, vr: 0, vp: 0, x: 0, z: 0, vx: 0, vz: 0 };
+  }
+  const left = pendulum(),
+    right = pendulum();
+  function blade(p, side, ax, ay, az, cy, sy, pitch, dt) {
+    if (dt) {
+      const vx = (ax - p.x) / dt,
+        vz = (az - p.z) / dt;
+      const dx = vx - p.vx,
+        dz = vz - p.vz;
+      p.vr -= side * (dx * cy - dz * sy) * 0.4;
+      p.vp -= (dx * sy + dz * cy) * 0.36;
+      p.vx = vx;
+      p.vz = vz;
+      // Integrate at <=10 ms, including on slow displays. Limit the arc to
+      // keep the blade clear of the glass and inside the 320 × 240 aperture.
+      const steps = ceil(dt * 100),
+        h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        p.vr -= (128 * sin(p.roll) + 9 * p.vr) * h;
+        p.vp -= (100 * sin(p.pitch) + 9 * p.vp) * h;
+        p.roll = max(-0.095, min(0.33, p.roll + p.vr * h));
+        p.pitch = max(-0.37, min(0.19, p.pitch + p.vp * h));
+      }
+    } else p.roll = p.pitch = p.vr = p.vp = p.vx = p.vz = 0;
+    p.x = ax;
+    p.z = az;
+
+    // The inner edge rests exactly six degrees off vertical. A small backward
+    // cant makes the thin return face visible against both backgrounds.
+    const roll = Math.PI / 30 + p.roll,
+      sweep = p.pitch - 0.06 - pitch * 0.48;
+    const cr = cos(roll),
+      sr = sin(roll),
+      cp = cos(sweep),
+      sp = sin(sweep);
+    for (let i = 0; i < 6; i++) {
+      const corner = i % 3;
+      const along = corner === 0 ? -0.35 : corner === 1 ? 0.94 : 1.49;
+      const across = corner === 2 ? 0.35 : 0;
+      const thickness = side * (i < 3 ? 0.025 : -0.025);
+      const u = side * (along * sr + across * cr),
+        v = along * cr - across * sr;
+      const w = v * sp + thickness * cp;
+      project(36 + i, ax + cy * u + sy * w, ay - v * cp + thickness * sp, az - sy * u + cy * w);
+    }
+    draw(plate);
+    return max(abs(p.roll), abs(p.pitch), abs(p.vr), abs(p.vp));
+  }
+
+  function renderPose(yaw, pitch, roll, dt = 1 / 60) {
+    const cy = cos(yaw),
+      sy = sin(yaw),
+      cp = cos(pitch),
+      sp = sin(pitch);
+    const cr = cos(roll),
+      sr = sin(roll);
+    const xx = cy * cr + sy * (sp * sr),
+      xy = -cy * sr + sy * (sp * cr),
+      xz = sy * cp;
+    const yx = cp * sr,
+      yy = cp * cr,
+      yz = -sp;
+    const zx = -sy * cr + cy * (sp * sr),
+      zy = sy * sr + cy * (sp * cr),
+      zz = cy * cp;
+    for (let i = 0, j = 0; i < (burnt ? 36 : 32); i++, j += 3) {
+      const a = point[j],
+        b = point[j + 1],
+        c = point[j + 2];
+      project(i, xx * a + xy * b + xz * c, yx * a + yy * b + yz * c, zx * a + zy * b + zz * c);
+    }
+
+    // The case meets the rear at z = -.22 and the chin at y = -.64. The
+    // side planes separate the floating blades, so no depth buffer is needed.
+    pixels.fill(0);
+    const below = 4.45 * zy < -0.64,
+      behind = 4.45 * zz < -0.22;
+    const bladeCos = cos(yaw * 0.85),
+      bladeSin = sin(yaw * 0.85);
+    if (burnt) vent = abs(zx) > 0.43 ? (zx > 0 ? 33 : 32) : 2;
+    let motion = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let side = -1; side <= 1; side += 2) {
+        const inFront = side * 4.45 * zx > 0.83;
+        if (inFront === !!pass) {
+          const u = side * 0.955;
+          const a = u * xx + 0.55 * xy + 0.2 * xz,
+            b = u * yx + 0.55 * yy + 0.2 * yz,
+            c = u * zx + 0.55 * zy + 0.2 * zz;
+          motion = max(motion, blade(side < 0 ? left : right, side, a, b, c, bladeCos, bladeSin, pitch, dt));
+        }
+      }
+      if (!pass) {
+        if (!behind) draw(rear);
+        if (!below) draw(base);
+        draw(body);
+        if (below) draw(base);
+        if (behind) draw(rear);
+      }
+    }
+    if (!burnt) ctx.putImageData(frame, 0, 0);
+    return motion > 0.002;
+  }
+
+  const homeYaw = -0.55,
+    homePitch = -0.09;
+  let targetYaw = homeYaw,
+    targetPitch = homePitch,
+    targetRoll = 0;
+  let yaw = homeYaw,
+    pitch = homePitch,
+    roll = 0;
+  let active = false,
+    last = 0,
+    pointer;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+  // The last frame of the case is cached after the flyback flash. Only the
+  // wisps need repainting after that, at 12 Hz. Reduced motion draws once.
+  let burnt = false,
+    start,
+    vent,
+    still;
+  function block(cx, cy, r, color) {
+    const left = max(0, (cx - r) | 0),
+      right = min(320, (cx + r) | 0);
+    for (let j = max(0, (cy - r) | 0); j < min(240, (cy + r) | 0); j++) {
+      for (let i = 320 * j + left; i < 320 * j + right; i++) if (!still || !still[i]) pixels[i] = color;
+    }
+  }
+  function blowout(now) {
+    start ??= now;
+    const t = reduced.matches ? 2 : (now - start) * 0.001;
+    if (!still) {
+      if (t < 0.4) {
+        for (let i = 0; i < face.length; i++) face[i] = 28 + Math.random() * 212;
+        const bar = (((t * 430) % 96) | 0) * 128;
+        face.fill(45, bar, bar + 640);
+      } else {
+        glass.fill(0xff211f1e, 0, 27);
+        face.fill(25);
+        if (t < 0.54) {
+          const band = max(1, ceil(48 * max(0, 1 - (t - 0.4) * 10) ** 2));
+          face.fill(247, (48 - band) * 128, (48 + band) * 128);
+        }
+      }
+      const jolt = t < 0.54 ? 0.15 * cos(65 * t) * exp(-10 * t) : 0;
+      renderPose(
+        yaw,
+        pitch + jolt * 0.48,
+        roll + jolt,
+        t < 0.54 ? (t && last ? min(0.05, (now - last) * 0.001) : 1 / 60) : 0,
+      );
+      last = now;
+      if (t >= 0.54) still = pixels.slice();
+    }
+    if (still) {
+      pixels.set(still);
+      for (let i = 0; i < 112; i++) {
+        const k = i % 4,
+          h = (i / 112 + (t - 0.54) * 0.3) % 1;
+        if (h > (t - 0.54) * 0.7 + 0.24) continue;
+        const drift = (2 + 9 * h) * sin(11 * h - t * 2 + k * 2) + (k - 1.5) * 7 * h;
+        const row = y[32 + k] - 112 * h;
+        const alpha = max(0, min(1, row / 22)) * (1 - h * h) * (145 + 50 * sin(h * 19 + k - t * 3));
+        block(x[32 + k] + drift, row, 1.65 + 2.2 * h, (alpha << 24) | 0x8b8886);
+      }
+    } else if (t < 0.35) {
+      const u = t / 0.35;
+      // Short asymmetric tongues with bright cores, then detached embers.
+      for (let i = 0; i < 96; i++) {
+        const k = i % 5 === 4 ? vent : i % 5;
+        const f = ((i % 7) + 1) * (u + 0.08);
+        const a = x[k] + (x[k] - 160) * 0.085 * f + sin(i * 13) * (7 + 6 * f);
+        const b = y[k] - f * (7 + 6 * cos(i * 7)) + 12 * u * u;
+        if (i < 25 && u < 0.75) {
+          const r = (1 - u) * (5 + (i % 4));
+          for (let j = 4; j >= 0; j--) {
+            block(
+              a + j * sin(i + j + 12 * u),
+              b - j * r * 0.85,
+              r * (1 - j * 0.17),
+              j > 2 ? 0xff1335f5 : j ? 0xff139bff : 0xff6cdeff,
+            );
+          }
+          block(a - 1, b + 2, r * 0.5, 0xffbbf9ff);
+        } else block(a, b, 1.7 - u, i % 2 ? 0xff2150f7 : 0xff3ac5ff);
+      }
+    }
+    ctx.putImageData(frame, 0, 0);
+    if (!reduced.matches) {
+      if (still) setTimeout(wakeSmoke, 80);
+      else requestAnimationFrame(tick);
+    }
+  }
+  function wakeSmoke() {
+    requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    if (burnt) return blowout(now);
+    // Coalesce pointer events into at most one layout read per animation frame.
+    if (pointer) {
+      const rect = canvas.getBoundingClientRect();
+      const dx = pointer.clientX - rect.left - rect.width / 2;
+      const dy = pointer.clientY - rect.top - rect.height / 2;
+      const dz = max(260, min(innerWidth, innerHeight) * 0.52);
+      targetYaw = max(-0.88, min(0.88, atan2(dx, dz)));
+      targetPitch = max(-0.5, min(0.5, atan2(dy, hypot(dx, dz))));
+      targetRoll = -targetYaw * targetPitch * 0.14;
+      pointer = null;
+    }
+    const dt = last ? min(0.05, (now - last) * 0.001) : 1 / 60;
+    const k = reduced.matches ? 1 : 1 - exp(-8.5 * dt);
+    yaw += (targetYaw - yaw) * k;
+    pitch += (targetPitch - pitch) * k;
+    roll += (targetRoll - roll) * k;
+    active =
+      renderPose(yaw, pitch, roll, reduced.matches ? 0 : dt) ||
+      abs(targetYaw - yaw) + abs(targetPitch - pitch) + abs(targetRoll - roll) > 0.0008;
+    if (!active && !reduced.matches)
+      renderPose((yaw = targetYaw), (pitch = targetPitch), (roll = targetRoll), 0);
+    last = active ? now : 0;
+    if (active) requestAnimationFrame(tick);
+  }
+
+  function aim(event) {
+    if (burnt) return;
+    pointer = event;
+    if (event.type === 'mouseleave') {
+      pointer = null;
+      targetYaw = homeYaw;
+      targetPitch = homePitch;
+      targetRoll = 0;
+    }
+    wake();
+  }
+
+  function wake() {
+    if (!active) {
+      active = true;
+      requestAnimationFrame(tick);
+    }
+  }
+
+  canvas.kick = (off) => {
+    if (burnt || (!off && reduced.matches)) return;
+    burnt = off;
+    if (off) pointer = null;
+    left.vr = right.vr = off ? 9 : 6;
+    left.vp = right.vp = off ? -3 : 1.5;
+    wake();
+  };
+
+  renderPose(yaw, pitch, roll, 0);
+  canvas.dataset.ready = '1';
+  window.addEventListener('pointermove', aim, { passive: true });
+  window.addEventListener('pointerdown', aim, { passive: true });
+  document.addEventListener('mouseleave', aim);
+})();

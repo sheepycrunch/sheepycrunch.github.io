@@ -34,8 +34,6 @@ Thumbs.db
 *.webp
 *.svg
 !src/images/**
-# Exception: keep favicon
-!neocities.png
 
 # References
 .ref/

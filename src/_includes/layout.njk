@@ -1,41 +1,9 @@
-{% macro grids(name, mode) -%}
-  {% for grid, rows in ascii[mode][name] -%}
-    <pre aria-hidden="true" class="{{ grid }}" data-source="{{ name }}">{{ rows | join("\n") }}</pre>
-  {%- endfor %}
-{%- endmacro %}
-
-{% macro picture(name, nightName, altText) -%}
-  <div class="ink" aria-hidden="true">
-    <div class="day">{{ grids(name, "day") }}</div>
-    <div class="night">{{ grids(nightName, "night") }}</div>
-  </div>
-  <div class="photo">
-    {% if name == "monitor" %}
-      <picture>
-        <source srcset="/images/monitor.webp" type="image/webp">
-        <img class="day" src="/images/monitor.png" width="320" height="240" alt="눈이 그려진 CRT 모니터" decoding="async" draggable="false"{% if missing %} loading="lazy"{% endif %}>
-      </picture>
-      <picture>
-        <source srcset="/images/monitor-night.webp" type="image/webp">
-        <img class="night" src="/images/monitor-night.png" width="320" height="240" alt="붉은 눈이 켜진 어두운 CRT 모니터" decoding="async" draggable="false"{% if not missing %} loading="lazy"{% endif %}>
-      </picture>
-      <picture>
-        <source srcset="/images/blink.webp" type="image/webp">
-        <img class="lid" src="/images/blink.png" width="320" height="240" alt="" aria-hidden="true" decoding="async" draggable="false">
-      </picture>
-    {% else %}
-      <picture>
-        <source srcset="/images/{{ name }}.webp" type="image/webp">
-        <img src="/images/{{ name }}.png" width="320" height="240" alt="{{ altText or '' }}" decoding="async" draggable="false">
-      </picture>
-    {% endif %}
-  </div>
-{%- endmacro -%}
 <!doctype html>
-<html lang="ko" data-mode="{{ 'dark' if missing else 'light' }}"{% if missing %} data-missing{% endif %}>
+<html lang="ko" data-mode="{{ 'dark' if missing else 'light' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if actor %}<link rel="preload" as="image" type="image/webp" href="/images/{{ actor }}.webp" fetchpriority="high">{% endif %}
   <title>{{ title }}</title>
   <meta name="description" content="{{ description or site.description }}">
   {% if missing %}
@@ -57,40 +25,54 @@
     <meta name="twitter:description" content="{{ description or site.description }}">
     <meta name="twitter:image" content="{{ site.url }}{{ ogImage or site.ogImage }}">
   {% endif %}
-  <link rel="icon" href="/favicon.ico" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png">
+  <link rel="icon" sizes="48x48" href="/favicon.ico">
+  <link rel="icon" sizes="32x32" href="/images/favicon-32.png">
   <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
-  <!-- htmlmin:ignore -->
   <script>
-    try {
-      const saved = localStorage.getItem('sheepycrunch/a');
-      if (saved === 'dark' || saved === 'light') document.documentElement.dataset.mode = saved;
-    } catch {}
+    // Defer the CSS still until the renderer has had a chance to draw.
+    (() => {
+      const root = document.documentElement;
+      root.className = 'pending';
+      addEventListener('DOMContentLoaded', () => root.className = '');
+      try {
+        const mode = localStorage.getItem('sheepycrunch/a');
+        if (mode === 'dark' || mode === 'light') root.dataset.mode = mode;
+      } catch {}
+    })();
   </script>
-  <style>
-    {% include "screen.css" %}
-  </style>
-  <!-- htmlmin:ignore -->
+  <style>{% include "screen.css" %}</style>
 </head>
 <body>
   <main>
-    <div class="rail" aria-hidden="true"></div>
-    <div class="rule lead" aria-hidden="true"></div>
-    <div class="rule loose" aria-hidden="true"></div>
-    <div class="object screen" data-image="monitor">
-      {{ picture("monitor", "monitor-night") }}
-      <button id="monitor" type="button" aria-label="어두운 화면" aria-pressed="{{ 'true' if missing else 'false' }}"></button>
+    <div class="object screen">
+      <pre aria-hidden="true" data-scan="{{ ascii.monitor | scanGrid }}"></pre>
+      <canvas id="monitor3d" width="320" height="240" role="img" aria-label="표정이 그려진 흰색 CRT 모니터"></canvas>
+      <button id="monitor" aria-label="어두운 화면" aria-pressed="{{ 'true' if missing else 'false' }}"></button>
     </div>
     <a class="entry" href="{{ target }}"{% if missing %} aria-label="404, 돌아가기"{% endif %}>
-      <div class="object actor" data-image="{{ actor }}">{{ picture(actor, actor, actorAlt) }}</div>
-      <span class="caption">{{ content | trim | safe }}</span>
+      {% if actor %}
+      <div class="object actor">
+        <pre aria-hidden="true" data-scan="{{ ascii[actor] | scanGrid }}"></pre>
+        <picture>
+          <source srcset="/images/{{ actor }}.webp" type="image/webp">
+          <img src="/images/{{ actor }}.png" width="320" height="240" alt="{{ actorAlt }}" decoding="async" fetchpriority="high" draggable="false">
+        </picture>
+      </div>
+      {% endif %}
+      <span class="caption"{% if not missing %} lang="en"{% endif %}>{{ content | trim | safe }}</span>
     </a>
+    {% if toys %}
+    <nav class="toys" aria-label="작은 실험들">
+      {% for t in toys -%}
+        <a href="{{ t.url }}">{{ t.name }}</a>
+      {%- endfor %}
+    </nav>
+    {% endif %}
   </main>
-  <template id="lid-grid">{{ grids("blink", "night") }}</template>
-  <!-- htmlmin:ignore -->
+  <a class="credit" lang="ja" href="https://coeiroink.com">COEIROINK:リリンちゃん</a>
   <script>
+    try { {% include "monitor3d.js" %} } catch {}
     {% include "reveal.js" %}
   </script>
-  <!-- htmlmin:ignore -->
 </body>
 </html>
