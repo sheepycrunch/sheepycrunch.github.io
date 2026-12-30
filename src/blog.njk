@@ -1,0 +1,17 @@
+---
+layout: legal.njk
+lang: ko
+title: "blog"
+description: "sheepycrunch의 블로그."
+permalink: "/blog.html"
+---
+{#- Posts appear here by themselves once a page is tagged "blog". #}
+{%- if collections.blog and collections.blog.length %}
+<ul class="index">
+  {%- for post in collections.blog | reverse %}
+  <li><a href="{{ post.url }}">{{ post.data.title }}</a></li>
+  {%- endfor %}
+</ul>
+{%- else %}
+<p class="empty">아직 올린 글이 없습니다.</p>
+{%- endif %}

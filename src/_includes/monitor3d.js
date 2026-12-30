@@ -1,4 +1,5 @@
-// 320×240 software CRT. Sleeps at rest. After a blowout only the smoke moves.
+// 320×240 software CRT. Sleeps at rest. After a blowout only the smoke moves,
+// until a click warms the tube back up.
 (() => {
   const canvas = document.getElementById('monitor3d');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -19,6 +20,8 @@
     glass[i] = 0xff000000 | i | ((i + (i - 68) / 38 + 0.5) << 8) | ((i - 10 - (i - 68) / 77 + 0.5) << 16);
   }
 
+  const glassArt = glass.slice();
+
   // Exact 1-bit 128×96 mask of the new drawing. Alternate ink/gap lengths from
   // pixel 3503. Subtract ASCII 40 from each code. Zero runs extend long gaps.
   const runs =
@@ -38,6 +41,7 @@
     if (!(i & 1)) face.fill(68, p, end);
     p = end;
   }
+  const faceArt = face.slice();
   const chin = texture(128, 24, (x, y) => {
     if (y < 3) return 188;
     const ring = max(abs(x - 10), abs(y - 10));
@@ -299,9 +303,8 @@
     p.x = ax;
     p.z = az;
 
-    // The inner edge rests exactly six degrees off vertical. A small backward
-    // cant makes the thin return face visible against both backgrounds.
-    const roll = Math.PI / 30 + p.roll,
+    // The inner edge rests six degrees off vertical (droops slightly inward when unplugged).
+    const roll = Math.PI / 30 + p.roll - (unplugged ? 0.045 * cutEase : 0),
       sweep = p.pitch - 0.06 - pitch * 0.48;
     const cr = cos(roll),
       sr = sin(roll),
@@ -321,7 +324,15 @@
     return max(abs(p.roll), abs(p.pitch), abs(p.vr), abs(p.vp));
   }
 
+  // Where the power cable leaves the rear cap, in canvas pixels.
+  const port = (canvas.port = { x: 160, y: 190, rear: false });
+  let curYaw = -0.55,
+    curPitch = -0.09,
+    curRoll = 0;
   function renderPose(yaw, pitch, roll, dt = 1 / 60) {
+    curYaw = yaw;
+    curPitch = pitch;
+    curRoll = roll;
     const cy = cos(yaw),
       sy = sin(yaw),
       cp = cos(pitch),
@@ -350,8 +361,11 @@
     if (zbuf) zbuf.fill(0);
     const below = 4.45 * zy < -0.64,
       behind = 4.45 * zz < -0.22;
-    const bladeCos = cos(yaw * 0.85),
-      bladeSin = sin(yaw * 0.85);
+    // The plates trail the case a little while it looks around, yet line up
+    // with it again once it has turned fully away (the lag is zero at ±π).
+    const lag = yaw - 0.15 * sin(yaw),
+      bladeCos = cos(lag),
+      bladeSin = sin(lag);
     let motion = 0;
     for (let pass = 0; pass < 2; pass++) {
       for (let side = -1; side <= 1; side += 2) {
@@ -372,7 +386,22 @@
         if (behind) draw(rear);
       }
     }
+    // Rear power inlet at bottom-right when viewed from behind (-x, -y on the rear cap z = -1.08).
+    const px = -0.44,
+      py = -0.48,
+      pz = -1.08;
+    const pa = xx * px + xy * py + xz * pz,
+      pb = yx * px + yy * py + yz * pz,
+      pi = 1 / (4.45 - (zx * px + zy * py + zz * pz));
+    port.x = 160 + pa * 304 * pi;
+    port.y = 120 - pb * 304 * pi;
+    port.rear = zz < -0.15;
+    if (port.rear) {
+      block(port.x, port.y, 5, 0xff77726e);
+      block(port.x, port.y, 3, 0xff2a2220);
+    }
     if (!burnt) ctx.putImageData(frame, 0, 0);
+    canvas.onpose?.();
     return motion > 0.002;
   }
 
@@ -385,13 +414,26 @@
     pitch = homePitch,
     roll = 0;
   let active = false,
+    queued = false,
     last = 0,
-    pointer;
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    away = false,
+    pointer,
+    seen,
+    shiver = 0;
 
   // The last frame of the case is cached after the flyback flash. Only the
-  // wisps need repainting after that, at 12 Hz. Reduced motion draws once.
+  // wisps need repainting after that, at 12 Hz. Unplugging cuts power cleanly
+  // with zero fire/smoke and permanently locks the tube off.
   let burnt = false,
+    unplugged = false,
+    cutAt = 0,
+    cutLit = false,
+    cutYaw = 0,
+    cutPitch = 0,
+    cutRoll = 0,
+    cutEase = 0,
+    boot = null,
+    timer,
     start,
     still,
     burst;
@@ -543,7 +585,7 @@
   function blowout(now) {
     start ??= now;
     burst ??= makeBurst();
-    const t = reduced.matches ? 2 : (now - start) * 0.001;
+    const t = (now - start) * 0.001;
     if (!still) {
       if (t < 0.4) {
         for (let i = 0; i < face.length; i++) face[i] = 28 + Math.random() * 212;
@@ -559,9 +601,12 @@
       }
       zbuf = t < 0.34 ? (zbuf || new Float32Array(76800)) : null;
       const jolt = t < 0.54 ? 0.15 * cos(65 * t) * exp(-10 * t) : 0;
+      // As the jolt dies the head goes limp and sags forward, and stays there.
+      const u = max(0, min(1, (t - 0.12) / 0.42));
+      const sag = (0.4 - pitch) * u * u * (3 - 2 * u);
       renderPose(
         yaw,
-        pitch + jolt * 0.48,
+        pitch + sag + jolt * 0.48,
         roll + jolt,
         t < 0.54 ? (t && last ? min(0.05, (now - last) * 0.001) : 1 / 60) : 0,
       );
@@ -570,15 +615,7 @@
     }
     if (still) {
       pixels.set(still);
-      for (let i = 0; i < 112; i++) {
-        const k = i % 4,
-          h = (i / 112 + (t - 0.54) * 0.3) % 1;
-        if (h > (t - 0.54) * 0.7 + 0.24) continue;
-        const drift = (2 + 9 * h) * sin(11 * h - t * 2 + k * 2) + (k - 1.5) * 7 * h;
-        const row = y[32 + k] - 112 * h;
-        const alpha = max(0, min(1, row / 22)) * (1 - h * h) * (145 + 50 * sin(h * 19 + k - t * 3));
-        block(x[32 + k] + drift, row, 1.65 + 2.2 * h, (alpha << 24) | 0x8b8886);
-      }
+      smoke(t, 1);
     } else if (t < 0.32 && zbuf) {
       // Anchor inside the 3D CRT cavity (midpoint of front & rear casing rings)
       // so the 11 concave fire spikes physically pierce outward through the body.
@@ -594,16 +631,149 @@
       }
     }
     ctx.putImageData(frame, 0, 0);
-    if (!reduced.matches) {
-      if (still) setTimeout(wakeSmoke, 80);
-      else requestAnimationFrame(tick);
+    if (still) timer = setTimeout(schedule, 80);
+    else schedule();
+  }
+  function smoke(t, strength) {
+    for (let i = 0; i < 112; i++) {
+      const k = i % 4,
+        h = (i / 112 + (t - 0.54) * 0.3) % 1;
+      if (h > (t - 0.54) * 0.7 + 0.24) continue;
+      const drift = (2 + 9 * h) * sin(11 * h - t * 2 + k * 2) + (k - 1.5) * 7 * h;
+      const row = y[32 + k] - 112 * h;
+      const alpha = max(0, min(1, row / 22)) * (1 - h * h) * (145 + 50 * sin(h * 19 + k - t * 3));
+      block(x[32 + k] + drift, row, 1.65 + 2.2 * h, ((alpha * strength) << 24) | 0x8b8886);
     }
   }
-  function wakeSmoke() {
-    requestAnimationFrame(tick);
+
+  // Revival: the glass runs a power-on and self-test in a 3×5 face (one octal
+  // digit per row) while the head lifts. The drawn face returns at 5 s.
+  const glyphs = {
+    A: '25755', B: '65656', E: '74647', H: '55755', I: '72227', K: '55655', L: '44447',
+    M: '57755', O: '25552', P: '65644', R: '65655', S: '34216', T: '72222', X: '55255',
+    Y: '55222', 0: '75557', 2: '61247', 4: '55711', 6: '34652', '.': '00002', '+': '02720',
+  };
+  const lines = ['SHEEPY BIOS 2.6', 'RAM 640K .... OK', 'TAILS L+R ... OK', 'HEART ....... OK', 'SASS ....... MAX'];
+  function rect(left, top, w, h, v) {
+    for (let j = max(0, top); j < min(96, top + h); j++)
+      face.fill(v, j * 128 + max(0, left), j * 128 + min(128, left + w));
+  }
+  function paint(t) {
+    face.fill(24);
+    if (t < 0.36) {
+      // A dot, stretched into a line, opening to the whole field.
+      const w = min(64, 1 + (t / 0.14) * 63) | 0,
+        h = max(1, ((t - 0.14) / 0.22) * 48) | 0;
+      rect(64 - w, 48 - h, w * 2, h * 2, t < 0.14 ? 250 : max(60, 250 - (t - 0.14) * 860) | 0);
+    } else if (t < 4.3) {
+      for (let y = 1; y < 96; y += 3) rect(0, y, 128, 1, 34);
+      if (t < 0.95) {
+        const y = (((t - 0.36) / 0.59) * 96) | 0;
+        rect(0, y - 5, 128, 5, 72);
+        rect(0, y, 128, 2, 196);
+        return;
+      }
+      for (let n = 0; n < lines.length && t >= 0.95 + n * 0.5; n++) {
+        let x = 6;
+        for (const ch of lines[n]) {
+          const g = glyphs[ch];
+          if (g)
+            for (let j = 0; j < 5; j++)
+              for (let i = 0; i < 3; i++) if ((g[j] >> (2 - i)) & 1) rect(x + i * 2, 6 + n * 13 + j * 2, 2, 2, 214);
+          x += 7;
+        }
+        // The cursor rests after the newest line.
+        const newest = n === lines.length - 1 || t < 0.95 + (n + 1) * 0.5;
+        if (newest && (t * 3) % 1 < 0.6) rect(x, 6 + n * 13, 4, 10, 214);
+      }
+      rect(8, 79, 112, 11, 128);
+      rect(10, 81, 108, 7, 28);
+      rect(10, 81, (108 * min(1, (t - 0.95) / 3.25)) | 0, 7, 222);
+    } else if (t < 4.85) {
+      // Degauss: bands run down the glass and die away.
+      const a = (4.85 - t) / 0.55;
+      for (let y = 0; y < 96; y++) rect(0, y, 128, 1, (58 + 130 * a * max(0, sin(y * 0.3 - t * 38))) | 0);
+    } else face.fill(58);
+  }
+  function warmup(now) {
+    const t = max(0, (now - boot) * 0.001);
+    if (t >= 5) return rise(now);
+    paint(t);
+    const u = max(0, min(1, (t - 2.2) / 2.4)),
+      up = u * u * (3 - 2 * u),
+      shake = t > 4.3 && t < 4.85 ? 0.04 * sin(t * 95) * ((4.85 - t) / 0.55) : 0;
+    zbuf = null;
+    renderPose(
+      yaw + (homeYaw - yaw) * up + shake * 0.5,
+      0.4 + (homePitch - 0.4) * up,
+      roll * (1 - up) + shake,
+      last ? min(0.05, (now - last) * 0.001) : 1 / 60,
+    );
+    last = now;
+    if (t < 0.9) {
+      still = pixels.slice();
+      smoke((now - start) * 0.001, 1 - t / 0.9);
+      still = null;
+    }
+    ctx.putImageData(frame, 0, 0);
+    schedule();
+  }
+  function rise(now) {
+    face.set(faceArt);
+    boot = null;
+    burnt = false;
+    still = start = burst = undefined;
+    yaw = targetYaw = homeYaw;
+    pitch = targetPitch = homePitch;
+    roll = targetRoll = 0;
+    // Awake: it turns straight to wherever you are, plates perking up.
+    if (away) targetYaw = -Math.PI;
+    else pointer = seen;
+    left.vr = right.vr = 8;
+    left.vp = right.vp = -2.4;
+    active = true;
+    last = 0;
+    tick(now);
+  }
+
+  function powercut(now) {
+    cutAt ||= now;
+    const t = (now - cutAt) * 0.001;
+    const dt = last ? min(0.05, (now - last) * 0.001) : 1 / 60;
+    last = now;
+    glass.fill(0xff1e1d1c, 0, 27);
+    face.fill(22);
+    // Clean CRT power-cut phosphor collapse (horizontal line -> bright dot -> off).
+    if (cutLit && t < 0.16) {
+      if (t < 0.09) {
+        const band = max(1, ceil(38 * (1 - t / 0.09) ** 2));
+        rect(0, 48 - band, 128, band * 2, 246);
+      } else {
+        const halfW = max(1, ceil(56 * (1 - (t - 0.09) / 0.07) ** 2));
+        rect(64 - halfW, 47, halfW * 2, 2, 248);
+      }
+    }
+    const u = max(0, min(1, t / 0.44));
+    cutEase = u * u * (3 - 2 * u);
+    const shudder = t < 0.28 ? 0.04 * sin(36 * t) * exp(-12 * t) : 0;
+    const targetDeadRoll = cutYaw < 0 ? 0.035 : -0.035;
+    const moving = renderPose(
+      cutYaw,
+      cutPitch + (0.42 - cutPitch) * cutEase + shudder * 0.35,
+      cutRoll + (targetDeadRoll - cutRoll) * cutEase + shudder,
+      t < 0.48 ? dt : 0,
+    );
+    if (t < 0.48 || moving) schedule();
+    else {
+      active = false;
+      last = 0;
+    }
   }
 
   function tick(now) {
+    queued = false;
+    if (unplugged) return powercut(now);
+    if (boot !== null) return warmup(now);
     if (burnt) return blowout(now);
     // Coalesce pointer events into at most one layout read per animation frame.
     if (pointer) {
@@ -617,27 +787,40 @@
       pointer = null;
     }
     const dt = last ? min(0.05, (now - last) * 0.001) : 1 / 60;
-    const k = reduced.matches ? 1 : 1 - exp(-8.5 * dt);
+    // Turns its back slowly when left alone; snaps round when you return.
+    const k = 1 - exp((away ? -1.6 : -11) * dt);
     yaw += (targetYaw - yaw) * k;
     pitch += (targetPitch - pitch) * k;
     roll += (targetRoll - roll) * k;
+    const jRoll = shiver ? (Math.random() - 0.5) * 0.09 * shiver : 0;
+    const jPitch = shiver ? (Math.random() - 0.5) * 0.06 * shiver : 0;
+    if (shiver) {
+      left.vr += (Math.random() - 0.5) * 2.4 * shiver;
+      right.vr += (Math.random() - 0.5) * 2.4 * shiver;
+    }
     active =
-      renderPose(yaw, pitch, roll, reduced.matches ? 0 : dt) ||
+      renderPose(yaw, pitch + jPitch, roll + jRoll, dt) ||
+      shiver > 0.01 ||
       abs(targetYaw - yaw) + abs(targetPitch - pitch) + abs(targetRoll - roll) > 0.0008;
-    if (!active && !reduced.matches)
-      renderPose((yaw = targetYaw), (pitch = targetPitch), (roll = targetRoll), 0);
+    if (!active) renderPose((yaw = targetYaw), (pitch = targetPitch), (roll = targetRoll), 0);
     last = active ? now : 0;
-    if (active) requestAnimationFrame(tick);
+    if (active) schedule();
+  }
+
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(tick);
   }
 
   function aim(event) {
-    if (burnt) return;
-    pointer = event;
-    if (event.type === 'mouseleave') {
-      pointer = null;
-      targetYaw = homeYaw;
-      targetPitch = homePitch;
-      targetRoll = 0;
+    away = event.type === 'mouseleave';
+    seen = away ? null : event;
+    if (unplugged || burnt) return;
+    pointer = seen;
+    if (away) {
+      targetYaw = yaw < 0 ? -Math.PI : Math.PI;
+      targetPitch = targetRoll = 0;
     }
     wake();
   }
@@ -645,16 +828,66 @@
   function wake() {
     if (!active) {
       active = true;
-      requestAnimationFrame(tick);
+      schedule();
     }
   }
 
   canvas.kick = (off) => {
-    if (burnt || (!off && reduced.matches)) return;
+    if (unplugged || burnt) return;
     burnt = off;
     if (off) pointer = null;
     left.vr = right.vr = off ? 9 : 6;
     left.vp = right.vp = off ? -3 : 1.5;
+    wake();
+  };
+
+  canvas.revive = () => {
+    if (unplugged || !burnt || boot !== null) return;
+    clearTimeout(timer);
+    glass.set(glassArt);
+    boot = performance.now();
+    last = 0;
+    schedule();
+  };
+
+  canvas.unplug = () => {
+    if (unplugged) return;
+    // Only flash the phosphor collapse if the tube was actually powered/lit.
+    cutLit = !burnt || boot !== null || !still;
+    unplugged = true;
+    shiver = 0;
+    burnt = false;
+    boot = null;
+    pointer = null;
+    zbuf = null;
+    clearTimeout(timer);
+    still = start = burst = undefined;
+    cutYaw = curYaw;
+    cutPitch = curPitch;
+    cutRoll = curRoll;
+    cutAt = 0;
+    cutEase = cutLit ? 0 : 1;
+    // Gentle limp sag impulse rather than an energetic overload kick.
+    left.vr *= 0.25;
+    right.vr *= 0.25;
+    left.vp = right.vp = 0.8;
+    last = 0;
+    active = true;
+    schedule();
+  };
+
+  // Rapid shiver/tremble when pulled against max cord resistance.
+  canvas.tremble = (level) => {
+    shiver = unplugged || burnt ? 0 : max(0, min(1, level || 0));
+    if (shiver > 0) wake();
+  };
+
+  // Dragged about, the floating plates lag behind the case and swing back.
+  canvas.sway = (dx, dy) => {
+    if (unplugged || burnt) return;
+    const flare = max(0, dy) * 10;
+    left.vr = max(-3, min(5, left.vr + dx * 16 + flare));
+    right.vr = max(-3, min(5, right.vr - dx * 16 + flare));
     wake();
   };
 

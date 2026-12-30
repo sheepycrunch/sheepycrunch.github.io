@@ -3,7 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {% if actor %}<link rel="preload" as="image" type="image/webp" href="/images/{{ actor }}.webp" fetchpriority="high">{% endif %}
   <title>{{ title }}</title>
   <meta name="description" content="{{ description or site.description }}">
   {% if missing %}
@@ -34,45 +33,61 @@
       const root = document.documentElement;
       root.className = 'pending';
       addEventListener('DOMContentLoaded', () => root.className = '');
-      try {
-        const mode = localStorage.getItem('sheepycrunch/a');
-        if (mode === 'dark' || mode === 'light') root.dataset.mode = mode;
-      } catch {}
     })();
+    // Restore the chosen lamp before the first paint, so reloads never flash.
+    {% include "mode.js" %}
   </script>
   <style>{% include "screen.css" %}</style>
 </head>
 <body>
+  <canvas id="atmo" aria-hidden="true"></canvas>
   <main>
-    <div class="object screen">
-      <pre aria-hidden="true" data-scan="{{ ascii.monitor | scanGrid }}"></pre>
-      <canvas id="monitor3d" width="320" height="240" role="img" aria-label="표정이 그려진 흰색 CRT 모니터"></canvas>
-      <button id="monitor" aria-label="어두운 화면" aria-pressed="{{ 'true' if missing else 'false' }}"></button>
+    {% if not missing %}
+    <div class="sky">
+      <canvas id="orb" width="48" height="48" aria-hidden="true"></canvas>
+      <button id="daynight" type="button" aria-label="어두운 화면" aria-pressed="false"></button>
     </div>
-    <a class="entry" href="{{ target }}"{% if missing %} aria-label="404, 돌아가기"{% endif %}>
-      {% if actor %}
-      <div class="object actor">
-        <pre aria-hidden="true" data-scan="{{ ascii[actor] | scanGrid }}"></pre>
-        <picture>
-          <source srcset="/images/{{ actor }}.webp" type="image/webp">
-          <img src="/images/{{ actor }}.png" width="320" height="240" alt="{{ actorAlt }}" decoding="async" fetchpriority="high" draggable="false">
-        </picture>
-      </div>
-      {% endif %}
-      <span class="caption"{% if not missing %} lang="en"{% endif %}>{{ content | trim | safe }}</span>
-    </a>
-    {% if toys %}
-    <nav class="toys" aria-label="작은 실험들">
-      {% for t in toys -%}
-        <a href="{{ t.url }}">{{ t.name }}</a>
-      {%- endfor %}
-    </nav>
     {% endif %}
+    <div class="stage">
+      {% if not missing %}
+      <a class="hole" href="/blog.html" aria-label="blog" title="blog">
+        <picture>
+          <source srcset="/images/hole.webp" type="image/webp">
+          <img src="/images/hole.png" width="160" height="160" alt="">
+        </picture>
+      </a>
+      {% endif %}
+      <div class="object screen">
+        <pre aria-hidden="true" data-scan="{{ ascii.monitor | scanGrid }}"></pre>
+        <canvas id="monitor3d" width="320" height="240" role="img" aria-label="표정이 그려진 흰색 CRT 모니터"></canvas>
+        <button id="monitor" type="button" aria-label="CRT 모니터"></button>
+      </div>
+    </div>
+    {% if not missing %}
+    <canvas class="cord behind" aria-hidden="true"></canvas>
+    <canvas class="cord ahead" aria-hidden="true"></canvas>
+    {% endif %}
+    <footer class="shore">
+      {% if missing %}
+      <a class="entry" href="{{ target }}" aria-label="404, 돌아가기">{{ content | trim | safe }}</a>
+      {% else %}
+      <noscript><a class="fine blog" href="/blog.html">blog</a></noscript>
+      {% endif %}
+      <a class="fine" href="/licenses.html">licenses</a>
+    </footer>
   </main>
-  <a class="credit" lang="ja" href="https://coeiroink.com">COEIROINK:リリンちゃん</a>
   <script>
+    try { {% include "atmo.js" %} } catch {}
     try { {% include "monitor3d.js" %} } catch {}
     {% include "reveal.js" %}
+    {% if not missing %}
+    {% include "room.js" %}
+    {% endif %}
   </script>
+  {% if not missing %}
+  <script>
+    try { {% include "daynight.js" %} } catch {}
+  </script>
+  {% endif %}
 </body>
 </html>

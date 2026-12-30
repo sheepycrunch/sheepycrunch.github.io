@@ -1,0 +1,21 @@
+---
+layout: legal.njk
+lang: ko
+title: "playground"
+description: "THE HAMSTER DUMPSTER, 햄스터 사육장, 햄스터 사격장, 백룸 햄스터."
+permalink: "/playground.html"
+works:
+  - name: "THE HAMSTER DUMPSTER"
+    url: "https://sheepycrunch.github.io/hamster-racing-web/"
+  - name: "햄스터 사육장"
+    url: "https://sheepycrunch.github.io/hamster-toys-web/cage/"
+  - name: "햄스터 사격장"
+    url: "https://sheepycrunch.github.io/hamster-toys-web/range/"
+  - name: "백룸 햄스터"
+    url: "https://sheepycrunch.github.io/hamster-toys-web/backrooms/"
+---
+<ul class="index">
+  {%- for w in works %}
+  <li><a href="{{ w.url }}">{{ w.name }}</a></li>
+  {%- endfor %}
+</ul>

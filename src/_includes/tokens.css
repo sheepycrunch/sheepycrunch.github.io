@@ -1,0 +1,123 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* First-party Dovemayo font family (local system installs load at 0 bytes). */
+@font-face {
+  font-family: "Dovemayo";
+  src: local("둘기마요체"), local("Dovemayo"), local("Dovemayo-Medium"),
+       url("/fonts/Dovemayo-Medium.woff") format("woff");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Dovemayo Wild";
+  src: local("거친 둘기마요"), local("Dovemayo_wild"), local("Dovemayo Wild"),
+       url("/fonts/Dovemayo_wild.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Dovemayo Gothic";
+  src: local("둘기마요 고딕"), local("둘기마요고딕"), local("Dovemayo_gothic"), local("Dovemayo Gothic"),
+       url("/fonts/Dovemayo_gothic.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* 02 Ethereal (부유하는 풍경): backlit sunlit mist over shimmering shallow water
+   by day, tranquil moonlit haze over deep marine water by night. */
+:root {
+  --sky-top: #72a6e0;
+  --sky-mid: #9ac4e6;
+  --sky-mist: #dce8f4;
+  --water: #6e9ec0;
+  --ink: #111b2e;
+  --soft: #314460;
+  --link: #14306e;
+  --visited: #472874;
+  --accent: #6f3598;
+  --heart: #384a6b;
+  --sheet: rgb(242 248 255 / 80%);
+  --sheet-edge: rgb(255 255 255 / 66%);
+  --pill: rgb(255 255 255 / 44%);
+  --pill-hover: rgb(255 255 255 / 68%);
+  --pill-edge: rgb(20 48 110 / 24%);
+  --halo: rgb(244 250 255 / 72%);
+  --crt-scan: rgb(12 26 52 / 11%);
+  --crt-r: rgb(255 92 142 / 4.5%);
+  --crt-g: rgb(88 238 172 / 3.5%);
+  --crt-b: rgb(98 168 255 / 5.5%);
+  --crt-vig-out: rgb(14 30 60 / 28%);
+  --crt-vig-in: rgb(14 30 60 / 16%);
+  --latin: "Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --display: "Dovemayo", "Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --wild: "Dovemayo Wild", "Dovemayo", "Dovemayo Gothic", sans-serif;
+  font-family: var(--latin);
+  color-scheme: light;
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-mid) 52%, var(--sky-mist) 72%, var(--water));
+  background-attachment: fixed;
+  -webkit-text-size-adjust: 100%;
+}
+
+:root[data-mode="dark"] {
+  --sky-top: #0b1426;
+  --sky-mid: #13223b;
+  --sky-mist: #223a56;
+  --water: #0b1729;
+  --ink: #dce8f8;
+  --soft: #9bb1cf;
+  --link: #bdd4ff;
+  --visited: #d6c0f8;
+  --accent: #e0b0ff;
+  --heart: #d7e5f8;
+  --sheet: rgb(11 21 38 / 78%);
+  --sheet-edge: rgb(162 196 240 / 22%);
+  --pill: rgb(160 198 245 / 14%);
+  --pill-hover: rgb(176 210 255 / 24%);
+  --pill-edge: rgb(188 214 255 / 26%);
+  --halo: rgb(8 16 30 / 76%);
+  --crt-scan: rgb(2 6 16 / 24%);
+  --crt-r: rgb(255 92 142 / 6.5%);
+  --crt-g: rgb(92 246 180 / 5%);
+  --crt-b: rgb(104 176 255 / 8%);
+  --crt-vig-out: rgb(2 6 16 / 74%);
+  --crt-vig-in: rgb(3 8 20 / 48%);
+  color-scheme: dark;
+}
+
+#atmo {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* Site-wide default analog CRT overlay: 2px scanlines, 3px RGB phosphor stripes,
+   fine static CRT grain (--crt-grain painted once by atmo.js), and inset bezel vignette. */
+body::before {
+  content: "";
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(0deg, var(--crt-scan) 0 1px, transparent 1px 2px),
+    repeating-linear-gradient(90deg, var(--crt-r) 0 1px, var(--crt-g) 1px 2px, var(--crt-b) 2px 3px),
+    var(--crt-grain, none);
+  background-size: auto, auto, 128px 128px;
+  image-rendering: pixelated;
+}
+body::after {
+  content: "";
+  position: fixed;
+  z-index: 91;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 105px var(--crt-vig-out), inset 0 0 26px var(--crt-vig-in);
+}
+
+::selection { color: #fff; background: #4c3b8e; }
+:focus-visible { outline: 1px dotted currentColor; outline-offset: 3px; }

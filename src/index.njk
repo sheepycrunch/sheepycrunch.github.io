@@ -1,17 +1,44 @@
 ---
-layout: layout.njk
 title: "sheepycrunch"
 description: "sheepycrunch — 인디 웹 게임과 작은 실험들을 모아둔 개인 공간. THE HAMSTER DUMPSTER."
 permalink: "/"
-actor: hamster
-actorAlt: "로우폴리 햄스터"
-target: "https://sheepycrunch.github.io/hamster-racing-web/"
-toys:
-  - name: "햄스터 사육장"
-    url: "https://sheepycrunch.github.io/hamster-toys-web/cage/"
-  - name: "햄스터 사격장"
-    url: "https://sheepycrunch.github.io/hamster-toys-web/range/"
-  - name: "백룸 햄스터"
-    url: "https://sheepycrunch.github.io/hamster-toys-web/backrooms/"
 ---
-THE HAMSTER DUMPSTER
+<!doctype html>
+<html lang="ko" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <meta name="description" content="{{ description or site.description }}">
+  <link rel="canonical" href="{{ site.url }}/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ site.title }}">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ description or site.description }}">
+  <meta property="og:url" content="{{ site.url }}/">
+  <meta property="og:image" content="{{ site.url }}{{ site.ogImage }}">
+  <meta property="og:image:width" content="320">
+  <meta property="og:image:height" content="240">
+  <meta property="og:image:alt" content="sheepycrunch CRT 모니터">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ title }}">
+  <meta name="twitter:description" content="{{ description or site.description }}">
+  <meta name="twitter:image" content="{{ site.url }}{{ site.ogImage }}">
+  <link rel="icon" sizes="48x48" href="/favicon.ico">
+  <link rel="icon" sizes="32x32" href="/images/favicon-32.png">
+  <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+  <link rel="prefetch" href="/room.html">
+  <meta http-equiv="refresh" content="1; url=/room.html">
+  <script>{% include "mode.js" %}</script>
+  <style>{% include "intro.css" %}</style>
+</head>
+<body>
+  <canvas id="signal" aria-hidden="true"></canvas>
+  <main class="splash">
+    <p class="title">entering the room...</p>
+    <p class="fallback"><a href="/room.html">if you aren't redirected, click here</a></p>
+  </main>
+  <script>try { {% include "intro.js" %} } catch {}</script>
+</body>
+</html>
