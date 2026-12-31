@@ -1,43 +1,56 @@
 {% include "tokens.css" %}
 
-/* Subpages float beneath the Ethereal water surface (underwater light shafts,
-   flowing surface caustics, crisp readable translucent sheet, interactive non-draggable CRT). */
+/* Unified single-column minimalist indie blog shell floating over the R3V underwater VHS pass.
+   Zero reload between blog / playground / licenses so #monitor3d and #atmo stay live. */
 :root {
   --k: 1;
   --ink: #0a1426;
-  --soft: #233752;
+  --soft: #314763;
   --link: #0d2a6e;
-  --sheet: rgb(246 251 255 / 91%);
-  --sheet-edge: rgb(255 255 255 / 86%);
-  --nav-bg: rgb(242 250 255 / 84%);
+  --rule: rgb(13 42 110 / 16%);
+  --sheet: rgb(247 251 255 / 92%);
+  --sheet-edge: rgb(255 255 255 / 88%);
   --halo: rgb(244 252 255 / 92%);
   background: linear-gradient(180deg, #98dce6 0%, #5eaed0 24%, #3c86b5 62%, #245e8e 100%);
   background-attachment: fixed;
 }
 :root[data-mode="dark"] {
   --ink: #eef5ff;
-  --soft: #b8cde8;
+  --soft: #a8c0de;
   --link: #cfe2ff;
+  --rule: rgb(190 218 255 / 18%);
   --sheet: rgb(8 18 34 / 88%);
-  --sheet-edge: rgb(174 208 248 / 34%);
-  --nav-bg: rgb(8 18 34 / 82%);
+  --sheet-edge: rgb(174 208 248 / 32%);
   --halo: rgb(4 10 22 / 90%);
   background: linear-gradient(180deg, #1b4363 0%, #102a46 28%, #091a32 68%, #050e1e 100%);
 }
-body { min-height: 100vh; font-size: 16.5px; line-height: 1.72; overflow-wrap: anywhere; }
-a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+body { min-height: 100vh; font-size: 16.5px; line-height: 1.78; overflow-wrap: anywhere; }
+a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 a:visited { color: var(--visited); }
 a:hover, a:focus-visible { color: var(--accent); }
 
-.wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+.shell {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
 
-.sky { position: relative; padding: 20px 0 16px; }
-.pier { position: relative; width: 190px; height: 156px; }
-/* Live 1:1 320×240 software CRT centered cleanly inside the 190×156 column (no drag). */
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.pier { position: relative; width: 176px; height: 142px; flex: none; }
+/* Live 1:1 320×240 software CRT centered cleanly inside the masthead slot (no drag). */
 .mark {
   position: absolute;
-  left: -65px;
-  top: -42px;
+  left: -72px;
+  top: -48px;
   width: 320px;
   height: 240px;
   transform-origin: 50% 48%;
@@ -77,35 +90,24 @@ html:not(.pending) #monitor3d:not([data-ready]) {
 }
 .mark:has(#monitor:active) canvas { filter: brightness(.94); }
 
-h1 {
-  margin-top: 10px;
-  font: 400 38px/1.15 var(--wild);
-  letter-spacing: .01em;
-  color: var(--ink);
-  text-shadow: 0 0 14px var(--halo), 0 0 4px var(--halo);
-}
-.updated { margin-top: 6px; color: var(--ink); opacity: .82; font-size: 13.5px; text-shadow: 0 0 10px var(--halo), 0 0 3px var(--halo); }
-
-.below { padding-bottom: 52px; }
 nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 6px;
-  padding: 10px 12px;
-  margin-bottom: 16px;
+  gap: 4px 4px;
+  padding: 6px 7px;
   border: 1px solid var(--sheet-edge);
   border-radius: 4px;
-  background: var(--nav-bg);
+  background: var(--sheet);
 }
 nav a {
-  padding: 4px 11px;
+  padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: 3px;
   color: var(--link);
-  font: 400 17.5px/1.55 var(--display);
-  letter-spacing: .03em;
+  font: 400 17px/1.45 var(--display);
+  letter-spacing: .02em;
   text-decoration: none;
-  transition: background-color .16s, border-color .16s;
+  transition: background-color .14s, border-color .14s, color .14s;
 }
 nav a:visited { color: var(--link); }
 nav a:hover, nav a:focus-visible {
@@ -125,44 +127,99 @@ nav a[aria-current="page"] {
 }
 
 main {
-  padding: 24px 24px 32px;
+  padding: 28px 24px 34px;
   border: 1px solid var(--sheet-edge);
   border-radius: 4px;
   background: var(--sheet);
 }
-section { margin-top: 34px; }
-section:first-child { margin-top: 0; }
-h2 { margin-bottom: 8px; font: 400 19px/1.4 var(--display); letter-spacing: .01em; }
-h3 { margin-top: 16px; font: 400 16px/1.45 var(--display); }
-p { margin: 0 0 10px; }
-ul, ol { margin: 0 0 10px 1.2em; }
-li { margin-bottom: 4px; }
-code { font: .9em "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; }
-.contact-info, .note { color: var(--soft); font-size: 14px; }
-.byline { font: 400 26px/1.3 var(--wild); letter-spacing: -.01em; }
 
-footer { margin-top: 44px; color: var(--soft); font-size: 13.5px; }
+.tab-panel[hidden] { display: none; }
 
-/* Plain equal-weight text indexes (playground & blog). */
-.index { list-style: none; margin: 4px 0 0; font-family: var(--display); }
-.index li { margin-bottom: 14px; font-size: 22px; line-height: 1.5; }
-.index li:last-child { margin-bottom: 0; }
-.empty { margin: 4px 0 0; color: var(--ink); }
+/* Single-column reading rhythm (60-68ch measure). */
+.prose { max-width: 64ch; }
+.credit-block { padding-top: 28px; margin-top: 28px; border-top: 1px solid var(--rule); }
+.credit-block:first-child { padding-top: 0; margin-top: 0; border-top: 0; }
+.prose h2 { margin-bottom: 10px; font: 400 22px/1.3 var(--display); color: var(--ink); }
+.prose p { margin-bottom: 12px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul { margin: 0 0 12px 1.25em; }
+.prose li { margin-bottom: 5px; }
+.note { color: var(--soft); font-size: 14.5px; line-height: 1.68; }
+.byline { font: 400 26px/1.3 var(--wild); letter-spacing: -.01em; margin-bottom: 10px; }
 
-@media (min-width: 820px) {
-  .wrap { display: grid; grid-template-columns: 190px minmax(0, 1fr); column-gap: 44px; padding: 0 32px; }
-  .sky { padding: 36px 0 18px; }
-  .head { align-self: end; padding-bottom: 10px; }
-  h1 { margin: 0; }
-  .below { align-items: start; padding-top: 6px; }
-  nav { position: sticky; top: 20px; flex-direction: column; align-items: stretch; gap: 4px; margin-bottom: 0; padding: 12px 12px; }
-  main { padding: 30px 34px 36px; }
+/* Blog empty notice & future chronological post list. */
+.empty-notice { max-width: 60ch; padding: 6px 0 4px; }
+.empty-lead {
+  font: 400 22px/1.4 var(--display);
+  color: var(--ink);
+  margin-bottom: 10px;
 }
-@media (min-width: 1000px) {
-  footer { margin-left: 184px; }
-  section { display: grid; grid-template-columns: 160px minmax(0, 1fr); column-gap: 24px; }
-  section > * { grid-column: 2; }
-  section > h2 { grid-column: 1; grid-row: 1 / span 12; margin: 0; padding-top: 1px; }
-  section > h3:nth-child(2) { margin-top: 0; }
-  .index ~ footer, .empty ~ footer { margin-left: 0; }
+.empty-notice p { margin-bottom: 10px; }
+.empty-echo { color: var(--soft); font-size: 15px; line-height: 1.65; margin-top: 14px; }
+
+.post-list { list-style: none; }
+.post-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.post-list li:last-child { border-bottom: 0; }
+.post-date { color: var(--soft); font: 400 14px/1.4 "Cascadia Mono", Consolas, monospace; flex: none; }
+.post-list a { font: 400 20px/1.4 var(--display); text-decoration: none; }
+.post-list a:hover { text-decoration: underline; }
+
+/* Gallery responsive media grid (images & videos). */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.gallery-item { display: flex; flex-direction: column; gap: 6px; }
+.gallery-item img, .gallery-item video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+.gallery-item figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--soft);
+}
+
+/* Playground clean single-column index. */
+.work-list { list-style: none; }
+.work-list li {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.work-list li:first-child { padding-top: 2px; }
+.work-list li:last-child { padding-bottom: 2px; border-bottom: 0; }
+.work-list a {
+  font: 400 22px/1.4 var(--display);
+  text-decoration: none;
+}
+.work-list a:hover, .work-list a:focus-visible { text-decoration: underline; }
+
+footer {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+@media (max-width: 480px) {
+  nav { gap: 2px; padding: 4px 5px; width: 100%; justify-content: space-between; }
+  nav a { padding: 4px 5px; font-size: 14.5px; letter-spacing: 0; }
+}
+@media (min-width: 680px) {
+  .shell { padding: 34px 28px 72px; }
+  main { padding: 38px 42px 36px; }
 }

@@ -3,19 +3,6 @@ layout: legal.njk
 lang: en
 title: "playground"
 description: "roguelike game, go feed the hamster, target practice, nothing at all."
+activeTab: "playground"
 permalink: "/playground.html"
-works:
-  - name: "roguelike game"
-    url: "https://sheepycrunch.github.io/hamster-racing-web/"
-  - name: "go feed the hamster"
-    url: "https://sheepycrunch.github.io/hamster-toys-web/cage/"
-  - name: "target practice"
-    url: "https://sheepycrunch.github.io/hamster-toys-web/range/"
-  - name: "nothing at all"
-    url: "https://sheepycrunch.github.io/hamster-toys-web/backrooms/"
 ---
-<ul class="index">
-  {%- for w in works %}
-  <li><a href="{{ w.url }}">{{ w.name }}</a></li>
-  {%- endfor %}
-</ul>

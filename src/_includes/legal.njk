@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ lang or 'en' }}" data-mode="light">
+<html lang="{{ lang or 'ko' }}" data-mode="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,38 +39,80 @@
 <body>
   <canvas id="atmo" aria-hidden="true"></canvas>
   {% include "volume.njk" %}
-  <header class="sky">
-    <div class="wrap">
+
+  <div class="shell">
+    <header class="masthead">
       <div class="pier">
         <div class="mark object screen">
           <canvas id="monitor3d" width="320" height="240" role="img" aria-label="표정이 그려진 흰색 CRT 모니터"></canvas>
           <button id="monitor" type="button" aria-label="CRT 모니터"></button>
         </div>
       </div>
-      <div class="head">
-        <h1>{{ title }}</h1>
-        {% if updated %}
-        <p class="updated">Last updated {{ updated }}</p>
-        {% endif %}
-      </div>
-    </div>
-  </header>
-
-  <div class="wrap below">
-    <nav aria-label="Site navigation" lang="en">
-      <a href="/">home</a>
-      {% for name, url in { blog: "/blog.html", playground: "/playground.html", licenses: "/licenses.html", app: "/app.html", privacy: "/privacy.html", terms: "/terms.html" } %}
-      <a href="{{ url }}"{% if page.url == url %} aria-current="page"{% endif %}>{{ name }}</a>
-      {% endfor %}
-    </nav>
+      <nav aria-label="Site navigation" lang="en">
+        <a href="/">home</a>
+        <a href="/writing.html" data-tab="writing"{% if activeTab == "writing" %} aria-current="page"{% endif %}>writing</a>
+        <a href="/gallery.html" data-tab="gallery"{% if activeTab == "gallery" %} aria-current="page"{% endif %}>gallery</a>
+        <a href="/playground.html" data-tab="playground"{% if activeTab == "playground" %} aria-current="page"{% endif %}>playground</a>
+        <a href="/licenses.html" data-tab="licenses"{% if activeTab == "licenses" %} aria-current="page"{% endif %}>licenses</a>
+      </nav>
+    </header>
 
     <main>
-      {{ content | safe }}
-
+      {% if activeTab %}
+        {% include "space_panels.njk" %}
+      {% else %}
+        {{ content | safe }}
+      {% endif %}
       <footer>&copy; 2026 sheepycrunch</footer>
     </main>
   </div>
+
   <script>
+    (() => {
+      const navLinks = Array.from(document.querySelectorAll('nav a[data-tab]'));
+      const panels = Array.from(document.querySelectorAll('[data-panel]'));
+      if (!navLinks.length || !panels.length) return;
+      const titles = {
+        writing: 'writing · {{ site.title }}',
+        gallery: 'gallery · {{ site.title }}',
+        playground: 'playground · {{ site.title }}',
+        licenses: 'Licenses & Credits · {{ site.title }}',
+      };
+      const urls = {
+        writing: '/writing.html',
+        gallery: '/gallery.html',
+        playground: '/playground.html',
+        licenses: '/licenses.html',
+      };
+      function tabFromPath(path) {
+        if (path.includes('gallery')) return 'gallery';
+        if (path.includes('playground')) return 'playground';
+        if (path.includes('licenses')) return 'licenses';
+        return 'writing';
+      }
+      function activate(tab, push) {
+        for (const el of panels) el.hidden = el.dataset.panel !== tab;
+        for (const a of navLinks) {
+          if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
+          else a.removeAttribute('aria-current');
+        }
+        if (titles[tab]) document.title = titles[tab];
+        if (push && urls[tab] && location.pathname !== urls[tab]) {
+          history.pushState({ tab }, '', urls[tab]);
+        }
+      }
+      for (const a of navLinks) {
+        a.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          activate(a.dataset.tab, true);
+        });
+      }
+      addEventListener('popstate', (e) => {
+        const tab = (e.state && e.state.tab) || tabFromPath(location.pathname);
+        activate(tab, false);
+      });
+    })();
     try { {% include "underwater_r3v.js" %} } catch {}
     try { {% include "monitor3d.js" %} } catch {}
     {% include "reveal.js" %}

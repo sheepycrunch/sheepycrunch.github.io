@@ -1,0 +1,164 @@
+<section id="panel-writing" class="tab-panel" data-panel="writing" lang="ko"{% if activeTab != "writing" %} hidden{% endif %}>
+  {%- set posts = collections.writing or collections.blog -%}
+  {%- if posts and posts.length %}
+  <ul class="post-list">
+    {%- for post in posts | reverse %}
+    <li>
+      {% if post.date %}<time class="post-date" datetime="{{ post.date.toISOString() }}">{{ post.date.toISOString().slice(0, 10) }}</time>{% endif %}
+      <a href="{{ post.url }}">{{ post.data.title }}</a>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- else %}
+  <div class="empty-notice">
+    <p class="empty-lead">아직 올라온 글이 없습니다.</p>
+    <p>찾으시는 기록이 작성되지 않았거나, 위치가 변경되었거나, 일시적으로 이용할 수 없습니다.</p>
+    <p class="empty-echo" lang="en">No writings have been published yet, had their location changed, or are temporarily unavailable.</p>
+  </div>
+  {%- endif %}
+</section>
+
+<section id="panel-gallery" class="tab-panel" data-panel="gallery" lang="ko"{% if activeTab != "gallery" %} hidden{% endif %}>
+  {%- if gallery and gallery.length %}
+  <div class="gallery-grid">
+    {%- for item in gallery %}
+    <figure class="gallery-item">
+      {%- if item.type == "video" %}
+      <video src="{{ item.src }}"{% if item.poster %} poster="{{ item.poster }}"{% endif %} controls playsinline preload="metadata"></video>
+      {%- else %}
+      <a class="gallery-link" href="{{ item.src }}" target="_blank" rel="noopener">
+        <img src="{{ item.src }}" alt="{{ item.alt or item.title or '' }}" loading="lazy" decoding="async">
+      </a>
+      {%- endif %}
+      {%- if item.title or item.date %}
+      <figcaption>
+        {%- if item.title %}<span>{{ item.title }}</span>{% endif %}
+        {%- if item.date %}<time>{{ item.date }}</time>{% endif %}
+      </figcaption>
+      {%- endif %}
+    </figure>
+    {%- endfor %}
+  </div>
+  {%- else %}
+  <div class="empty-notice">
+    <p class="empty-lead">아직 올라온 이미지나 영상이 없습니다.</p>
+    <p>찾으시는 미디어가 등록되지 않았거나, 위치가 변경되었거나, 일시적으로 이용할 수 없습니다.</p>
+    <p class="empty-echo" lang="en">No images or videos have been added yet, had their location changed, or are temporarily unavailable.</p>
+  </div>
+  {%- endif %}
+</section>
+
+<section id="panel-playground" class="tab-panel" data-panel="playground" lang="en"{% if activeTab != "playground" %} hidden{% endif %}>
+  <ul class="work-list">
+    <li><a href="https://sheepycrunch.github.io/hamster-racing-web/">roguelike game</a></li>
+    <li><a href="https://sheepycrunch.github.io/hamster-toys-web/cage/">go feed the hamster</a></li>
+    <li><a href="https://sheepycrunch.github.io/hamster-toys-web/range/">target practice</a></li>
+    <li><a href="https://sheepycrunch.github.io/hamster-toys-web/backrooms/">nothing at all</a></li>
+  </ul>
+</section>
+
+<section id="panel-licenses" class="tab-panel" data-panel="licenses" lang="en"{% if activeTab != "licenses" %} hidden{% endif %}>
+  <article class="prose">
+    <div class="credit-block">
+      <h2>Voice</h2>
+      <p class="byline" lang="ja">COEIROINK:リリンちゃん</p>
+      <p>
+        All eight voice clips — six lines when you click the monitor, one when it comes back to life after an overload,
+        and one plea when you pull its power cord to the limit (packed in <a href="/audio/zako.m4a">zako.m4a</a>,
+        <span lang="ja">メスガキ</span> style) — were generated with COEIROINK.
+        The voice library is based on the voice of <span lang="ja">山田じぇみ子</span>; the character is by Lusty*Kiss Production.
+      </p>
+      <ul>
+        <li><a href="https://coeiroink.com/character/audio-character/lilin-h">Character page and terms of use (<span lang="ja">リリンちゃん</span>)</a></li>
+        <li><a href="https://coeiroink.com">COEIROINK</a> and its <a href="https://coeiroink.com/terms">general terms</a></li>
+        <li><a href="https://production.lusty-kiss.com">Lusty*Kiss Production</a></li>
+      </ul>
+      <p class="note">
+        Under the official terms, personal and non-commercial use, and commercial use by an individual, are allowed
+        with the credit above; commercial use by a company needs prior consultation; use without credit is not allowed.
+        These clips are not offered for reuse. Please don't extract or redistribute them, or use them as training data.
+      </p>
+    </div>
+
+    <div class="credit-block">
+      <h2>Fonts</h2>
+      <p lang="ko">
+        <strong>둘기마요체</strong> (Dovemayo), <strong>거친 둘기마요</strong> (Dovemayo Wild),
+        <strong>둘기마요 고딕</strong> (Dovemayo Gothic)
+      </p>
+      <p>
+        Self-hosted directly on this site with local-first lookup so locally installed copies load without downloading.
+        Personal and commercial use — including web font embedding — is permitted; selling or redistributing the font files
+        themselves for a fee is prohibited.
+      </p>
+    </div>
+
+    <div class="credit-block">
+      <h2>Hamster art</h2>
+      <p>The hamster skins in the game and toys take their fur and faces from photographs on Wikimedia Commons:</p>
+      <ul>
+        <li>
+          <a href="https://commons.wikimedia.org/wiki/File:Phodopus_roborovskii_front.jpg">Phodopus roborovskii front</a>,
+          <a href="https://commons.wikimedia.org/wiki/File:Phodopus_roborovskii_side.jpg">side</a> and
+          <a href="https://commons.wikimedia.org/wiki/File:Phodopus_roborovskii_top.jpg">top</a>
+          by Bullet, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>
+        </li>
+        <li>
+          <a href="https://commons.wikimedia.org/wiki/File:White_face_roborovski_dwarf_hamster.jpg">White face roborovski dwarf hamster</a>
+          by Sy, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a> (pale skins in the game)
+        </li>
+        <li>
+          <a href="https://commons.wikimedia.org/wiki/File:Roborovski_Face.jpg">Roborovski Face</a>
+          by Justin Paul Barrass (Jpbarrass), public domain
+        </li>
+        <li>
+          <a href="https://commons.wikimedia.org/wiki/File:Goldenhamster123.jpg">Goldenhamster123.jpg</a>
+          by Tortinoo, <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>
+        </li>
+      </ul>
+      <p>
+        Changes: cropped, recoloured, projected onto an original low-poly model and downsampled.
+        The resulting hamster textures and renders are shared under
+        <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
+      </p>
+    </div>
+
+    <div class="credit-block">
+      <h2>Hamster toys &amp; game</h2>
+      <p>
+        <a href="https://sheepycrunch.github.io/hamster-toys-web/cage/" lang="ko">햄스터 사육장</a>,
+        <a href="https://sheepycrunch.github.io/hamster-toys-web/range/" lang="ko">햄스터 사격장</a> and
+        <a href="https://sheepycrunch.github.io/hamster-toys-web/backrooms/" lang="ko">백룸 햄스터</a>
+        are written in Rust with their own software renderer and no third-party crates.
+        Their room textures are drawn in code, and their sound and music are synthesised, with no recordings.
+        The dance in <span lang="ko">백룸 햄스터</span> is traced from a fan-made <em>Serial Experiments Lain</em> dancing GIF meme, whose original animator is unknown to us.
+      </p>
+      <p>
+        <a href="https://sheepycrunch.github.io/hamster-racing-web/">THE HAMSTER DUMPSTER</a> uses hamster squeaks from
+        <a href="https://freesound.org/people/ondrosik/sounds/165906/">hamster2.wav by ondrosik</a> (CC0), and effects cut from
+        CC0 recordings on Freesound by yurkobb, qubodup, Artmasterrich, TRP, 21100495, bspiller5, G.Lamont, ssierra1202,
+        IENBA, Eelke, nikiforov5000, newagesoup, martinimeniscus, saturdaysoundguy and jamesabels.
+      </p>
+    </div>
+
+    <div class="credit-block">
+      <h2>This site</h2>
+      <p>
+        The CRT monitor, its power cable, the sun and moon, the 3D perspective sea plane,
+        the R3V underwater caustics, the heart, the blow-out and the water splash are drawn by CPU code written for this site,
+        and finished through a shared NTSC physical VHS Wasm filter (<a href="/wasm/vhs_post.wasm">vhs_post.wasm</a>).
+        The horizon and 404 cumulonimbus plates (<a href="/images/clouds.webp">clouds.webp</a>,
+        <a href="/images/404-clouds.webp">404-clouds.webp</a>) and the cracked wall hole behind the monitor
+        (<a href="/images/hole.webp">hole.webp</a> / <a href="/images/hole.png">hole.png</a>) are self-hosted raster assets.
+        Interactive sound effects (overload pop, static crackle, torn-cable zap,
+        sea splash, underwater sinking bubbles and boot click in <a href="/audio/sfx.m4a">sfx.m4a</a>) are mixed from licensed recordings
+        (Gamemaster Audio Pro Sound Collection) and are not offered for standalone redistribution.
+      </p>
+      <p>
+        Built with <a href="https://www.11ty.dev/">Eleventy</a> and minified with
+        <a href="https://github.com/terser/html-minifier-terser">html-minifier-terser</a> (both MIT).
+        No third-party CDNs, analytics or external scripts; the Dovemayo fonts are self-hosted with local-first fallback.
+      </p>
+    </div>
+  </article>
+</section>

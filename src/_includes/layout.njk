@@ -55,7 +55,7 @@
     {% endif %}
     <div class="stage">
       {% if not missing %}
-      <a class="hole" href="/blog.html" aria-label="blog" title="blog">
+      <a class="hole" href="/writing.html" aria-label="writing" title="writing">
         <picture>
           <source srcset="/images/hole.webp" type="image/webp">
           <img src="/images/hole.png" width="160" height="160" alt="">
@@ -75,7 +75,7 @@
       {% if missing %}
       <a class="entry" href="{{ target }}" aria-label="404, 돌아가기">{{ content | trim | safe }}</a>
       {% else %}
-      <noscript><a class="fine blog" href="/blog.html">blog</a></noscript>
+      <noscript><a class="fine blog" href="/writing.html">writing</a></noscript>
       {% endif %}
       <a class="fine" href="/licenses.html">licenses</a>
     </footer>

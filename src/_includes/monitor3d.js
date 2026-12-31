@@ -11,6 +11,106 @@
   pixels[0] = 1;
   if (frame.data[0] !== 1) return;
 
+  // Shared physical NTSC VHS pass for #monitor3d so the foreground CRT shares the
+  // exact same MTF, chroma lag and live 29.97fps grain as the backdrop & toy_backrooms.
+  const vhsOut = ctx.createImageData(320, 240);
+  const vhsOutU32 = new Uint32Array(vhsOut.data.buffer);
+  const rawSaved = new Uint32Array(320 * 240);
+  let hasRaw = false;
+  let mVhs = null,
+    mVhsPtr = 0,
+    mVhsFrame = ((Date.now() & 0xffff) ^ 0x3344) >>> 0,
+    vhsRaf = 0,
+    vhsLast = 0;
+  const rootEl = document.documentElement;
+
+  function flushVhs() {
+    if (!hasRaw) return;
+    if (mVhs && mVhsPtr) {
+      const dark = rootEl.dataset.mode === 'dark';
+      const fallback = dark ? 0xff9a9694 : 0xffe4e6e8;
+      const memU32 = new Uint32Array(mVhs.memory.buffer, mVhsPtr, 320 * 240);
+      // Extend each row's nearest opaque CRT edge pixel outward into transparent space so
+      // the horizontal VHS FIR never bleeds a foreign background hue onto the white wings/bezel.
+      for (let row = 0; row < 240; row++) {
+        const base = row * 320;
+        let first = -1,
+          last = -1;
+        for (let x = 0; x < 320; x++) {
+          if (rawSaved[base + x] >>> 24) {
+            if (first < 0) first = x;
+            last = x;
+          }
+        }
+        if (first < 0) {
+          memU32.fill(fallback, base, base + 320);
+          continue;
+        }
+        const leftEdge = rawSaved[base + first];
+        const rightEdge = rawSaved[base + last];
+        memU32.fill(leftEdge, base, base + first);
+        let hold = leftEdge;
+        for (let x = first; x <= last; x++) {
+          const p = rawSaved[base + x];
+          if (p >>> 24) {
+            hold = p;
+            memU32[base + x] = p;
+          } else {
+            memU32[base + x] = hold;
+          }
+        }
+        memU32.fill(rightEdge, base + last + 1, base + 320);
+      }
+      mVhs.vhs_apply_rgba(320, 240, mVhsFrame++, 1001 / 30000);
+      const outU32 = new Uint32Array(mVhs.memory.buffer, mVhsPtr, 320 * 240);
+      for (let i = 0; i < 76800; i++) {
+        const a = rawSaved[i] & 0xff000000;
+        vhsOutU32[i] = a ? (outU32[i] & 0x00ffffff) | a : 0;
+      }
+      ctx.putImageData(vhsOut, 0, 0);
+    } else {
+      ctx.putImageData(frame, 0, 0);
+    }
+  }
+
+  function present() {
+    rawSaved.set(pixels);
+    hasRaw = true;
+    flushVhs();
+  }
+
+  function vhsLoop(now) {
+    vhsRaf = 0;
+    if (document.hidden || !inView || !mVhs) return;
+    vhsRaf = requestAnimationFrame(vhsLoop);
+    if (now - vhsLast < 33.3) return;
+    vhsLast = now;
+    if (!queued && hasRaw) flushVhs();
+  }
+
+  function kickVhsLoop() {
+    if (!vhsRaf && mVhs && inView && !document.hidden) {
+      vhsLast = 0;
+      vhsRaf = requestAnimationFrame(vhsLoop);
+    }
+  }
+
+  window.__vhsModPromise ||= fetch('/wasm/vhs_post.wasm')
+    .then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((buf) => (buf ? WebAssembly.compile(buf) : null))
+    .catch(() => null);
+  window.__vhsModPromise
+    .then((mod) => (mod ? WebAssembly.instantiate(mod, {}) : null))
+    .then((inst) => {
+      if (!inst) return;
+      mVhs = inst.exports;
+      mVhsPtr = mVhs.vhs_prepare(320, 240, 1, 0x4d33_4401); // Preset::VhsSp (1)
+      mVhs.vhs_set_effects(239); // All physical stages except head-switch (backdrop owns screen bottom)
+      if (hasRaw) flushVhs();
+      kickVhsLoop();
+    })
+    .catch(() => {});
+
   // One byte per texel. Interpolate brightness, then look up the packed RGBA color.
   const plastic = new Uint32Array(256),
     glass = new Uint32Array(256);
@@ -400,7 +500,7 @@
       block(port.x, port.y, 5, 0xff77726e);
       block(port.x, port.y, 3, 0xff2a2220);
     }
-    if (!burnt) ctx.putImageData(frame, 0, 0);
+    if (!burnt) present();
     canvas.onpose?.();
     return motion > 0.002;
   }
@@ -688,7 +788,7 @@
         if (t < 0.2) drawStar3D(cx, cy, cz + 0.06, 1.08 * pop, 0.48 * pop * pinch, 0xffcef9ff);
       }
     }
-    ctx.putImageData(frame, 0, 0);
+    present();
     if (still) timer = setTimeout(schedule, 80);
     else schedule();
   }
@@ -766,7 +866,7 @@
       smoke((now - start) * 0.001, 1 - t / 0.9);
       still = null;
     }
-    ctx.putImageData(frame, 0, 0);
+    present();
     schedule();
   }
   function rise(now) {
@@ -1196,8 +1296,13 @@
   const syncVis = () => {
     if (document.hidden || !inView) {
       last = 0;
+      if (vhsRaf) {
+        cancelAnimationFrame(vhsRaf);
+        vhsRaf = 0;
+      }
       return;
     }
+    kickVhsLoop();
     if (active || away || pointer || tumble?.running || boot !== null || shiver > 0.01 || strainProg > 0.01) {
       schedule();
     }

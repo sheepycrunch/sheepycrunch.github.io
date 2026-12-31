@@ -27,7 +27,7 @@
     if (!vhs || w < 2 || h < 2) return false;
     if (vhsW !== w || vhsH !== h || !vhsPtr) {
       vhsPtr = vhs.vhs_prepare(w, h, 1, 0x5233_5601); // Preset::VhsSp (1)
-      vhs.vhs_set_effects(239); // All physical stages except bottom head-switch band
+      vhs.vhs_set_effects(255); // Full physical NTSC stack (Effects::ALL) matching toy_backrooms
       vhsW = w;
       vhsH = h;
     }
@@ -36,23 +36,26 @@
 
   const palette = new Uint32Array(1024);
   const horizon = .44;
-  let paint, mode;
+  let paint, present, mode;
 
   function setup() {
     if (document.hidden) return;
-    // Calibrated compact resolution (~200-240px wide) so VHS MTF & chroma smear read cleanly at <1ms/frame.
-    const scale = max(4, max(innerWidth, innerHeight) / 220);
-    const w = max(96, min(240, round(innerWidth / scale)));
-    const h = max(72, round(innerHeight / scale));
+    // Match toy_backrooms's 320px horizontal aperture on desktop so VHS MTF/chroma scale matches 1:1.
+    const w = innerWidth >= innerHeight ? 320 : max(180, min(260, round(innerWidth / 1.6)));
+    const h = max(120, round((w * innerHeight) / max(1, innerWidth)));
     if (canvas.width === w && canvas.height === h && mode === root.dataset.mode) return;
     mode = root.dataset.mode;
-    paint = scene(w, h, mode === 'dark');
+    const sc = scene(w, h, mode === 'dark');
+    paint = sc.paint;
+    present = sc.present;
     paint(time);
   }
 
   function scene(w, h, dark) {
-    const image = ctx.createImageData(w, h);
-    const pixels = new Uint32Array(image.data.buffer);
+    const cleanImg = ctx.createImageData(w, h);
+    const outImg = ctx.createImageData(w, h);
+    const pixels = new Uint32Array(cleanImg.data.buffer);
+    const cleanBytes = new Uint8Array(cleanImg.data.buffer);
     const base = new Float32Array(w * h);
     const stride = round(w * 1.24 + h * .30);
     const first = floor(h * .61), end = round(h * 1.18);
@@ -188,53 +191,67 @@
         glint(p + w + 1, amount * u * r);
       }
 
-      if (ensureVhs(w, h)) {
-        const bytes = new Uint8Array(image.data.buffer);
-        const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, w * h * 4);
-        mem.set(bytes);
-        vhs.vhs_apply_rgba(w, h, vhsFrame++, 1001 / 30000);
-        bytes.set(new Uint8Array(vhs.memory.buffer, vhsPtr, w * h * 4));
-      }
+      present();
+    }
 
+    function present() {
+      if (ensureVhs(w, h)) {
+        const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, w * h * 4);
+        mem.set(cleanBytes);
+        vhs.vhs_apply_rgba(w, h, vhsFrame++, 1001 / 30000);
+        outImg.data.set(new Uint8Array(vhs.memory.buffer, vhsPtr, w * h * 4));
+      } else {
+        outImg.data.set(cleanBytes);
+      }
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
-      ctx.putImageData(image, 0, 0);
+      ctx.putImageData(outImg, 0, 0);
     }
 
     function glint(p, weight) {
-      const d = image.data, i = p * 4;
+      const d = cleanImg.data, i = p * 4;
       d[i] += ((dark ? 178 : 244) - d[i]) * weight;
       d[i + 1] += ((dark ? 224 : 254) - d[i + 1]) * weight;
       d[i + 2] += (255 - d[i + 2]) * weight;
     }
 
-    return paint;
+    return { paint, present };
   }
 
-  fetch('/wasm/vhs_post.wasm')
+  window.__vhsModPromise ||= fetch('/wasm/vhs_post.wasm')
     .then(r => (r.ok ? r.arrayBuffer() : null))
-    .then(buf => (buf ? WebAssembly.instantiate(buf, {}) : null))
-    .then(res => {
-      if (!res) return;
-      vhs = res.instance.exports;
-      if (paint && !document.hidden) paint(time);
+    .then(buf => (buf ? WebAssembly.compile(buf) : null))
+    .catch(() => null);
+  window.__vhsModPromise
+    .then(mod => (mod ? WebAssembly.instantiate(mod, {}) : null))
+    .then(inst => {
+      if (!inst) return;
+      vhs = inst.exports;
+      if (present && !document.hidden) present();
     })
     .catch(() => {});
 
-  let time = .42, last, frame = 0;
+  let time = .42, last, lastWater = 0, frame = 0;
   function tick(now) {
     if (document.hidden) return;
     frame = requestAnimationFrame(tick);
-    if (now - last < 1000 / 12 - 1) return;
-    time += (now - last) * .001 * .25;
+    // Exact NTSC 29.97fps VHS tape cadence; 0.25x underwater R3V updates at 12fps into cleanBytes.
+    if (now - last < 33.3) return;
+    const dt = now - last;
     last = now;
-    paint(time);
+    if (now - lastWater >= 82) {
+      time += (now - lastWater) * .001 * .25;
+      lastWater = now;
+      paint(time);
+    } else if (present) {
+      present();
+    }
   }
   function resume() {
     cancelAnimationFrame(frame);
     if (document.hidden) return;
     setup();
-    last = performance.now();
+    last = lastWater = performance.now();
     frame = requestAnimationFrame(tick);
   }
   addEventListener('resize', setup);

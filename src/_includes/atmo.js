@@ -61,8 +61,8 @@
     if (!vhs || W < 2 || H < 2) return false;
     if (vhsW !== W || vhsH !== H || !vhsPtr) {
       vhsPtr = vhs.vhs_prepare(W, H, 1, 0x5648_5301); // Preset::VhsSp (1)
-      // All physical stages active except bottom head-switch band so home footer stays clean.
-      vhs.vhs_set_effects(239);
+      // Full physical NTSC stack (Effects::ALL = 255) matching toy_backrooms.
+      vhs.vhs_set_effects(255);
       vhsW = W;
       vhsH = H;
     }
@@ -178,8 +178,8 @@
     dark = root.dataset.mode === 'dark';
     const vw = max(1, innerWidth),
       vh = max(1, innerHeight);
-    const unit = stage ? max(3, round(vw / 384)) : max(3, round(vw / 360));
-    let w = max(180, min(384, ceil(vw / unit)));
+    // Match toy_backrooms's exact 320px NTSC horizontal aperture so MTF & chroma lag read identically.
+    const w = vw >= vh ? 320 : max(180, min(260, round(vw / 1.6)));
     const h = max(140, round((w * vh) / vw));
 
     ox = 0.5;
@@ -268,6 +268,19 @@
     bakeCloudBuffer();
     compositeSky(0);
     renderHomeFrame((performance.now() - t0) * 0.001);
+  }
+
+  function presentVhs() {
+    if (!img || !clean) return;
+    if (ensureVhs()) {
+      const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4);
+      mem.set(clean);
+      vhs.vhs_apply_rgba(W, H, vhsFrame++, 1001 / 30000);
+      img.data.set(new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4));
+    } else {
+      img.data.set(clean);
+    }
+    ctx.putImageData(img, 0, 0);
   }
 
   function renderHomeFrame(t) {
@@ -378,15 +391,7 @@
       }
     }
 
-    if (ensureVhs()) {
-      const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4);
-      mem.set(clean);
-      vhs.vhs_apply_rgba(W, H, vhsFrame++, 1001 / 30000);
-      img.data.set(new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4));
-    } else {
-      img.data.set(clean);
-    }
-    ctx.putImageData(img, 0, 0);
+    presentVhs();
   }
 
   cloudImg.onload = () => {
@@ -396,24 +401,33 @@
   };
   cloudImg.src = '/images/clouds.webp';
 
-  fetch('/wasm/vhs_post.wasm')
+  window.__vhsModPromise ||= fetch('/wasm/vhs_post.wasm')
     .then((r) => (r.ok ? r.arrayBuffer() : null))
-    .then((buf) => (buf ? WebAssembly.instantiate(buf, {}) : null))
-    .then((res) => {
-      if (!res) return;
-      vhs = res.instance.exports;
-      if (img) renderHomeFrame((performance.now() - t0) * 0.001);
+    .then((buf) => (buf ? WebAssembly.compile(buf) : null))
+    .catch(() => null);
+  window.__vhsModPromise
+    .then((mod) => (mod ? WebAssembly.instantiate(mod, {}) : null))
+    .then((inst) => {
+      if (!inst) return;
+      vhs = inst.exports;
+      if (img) presentVhs();
     })
     .catch(() => {});
 
+  let lastSeaTick = 0;
   function loop(now) {
     animId = 0;
     if (document.hidden) return;
     animId = requestAnimationFrame(loop);
-    // Smooth ~14fps ocean flow + live VHS cadence (~2% CPU, 0% GPU).
-    if (now - lastTick < 72) return;
+    // Exact NTSC 29.97fps VHS tape cadence; ocean geometry updates at ~15fps into clean buffer.
+    if (now - lastTick < 33.3) return;
     lastTick = now;
-    renderHomeFrame((now - t0) * 0.001);
+    if (now - lastSeaTick >= 66) {
+      lastSeaTick = now;
+      renderHomeFrame((now - t0) * 0.001);
+    } else {
+      presentVhs();
+    }
   }
 
   setupScene();
