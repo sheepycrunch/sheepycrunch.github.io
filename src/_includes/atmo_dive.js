@@ -153,9 +153,10 @@
 
   const sunken = {
     active: false,
-    phase: 'idle', // 'sinking' | 'buried'
+    phase: 'idle', // 'piercing' | 'sinking' | 'buried'
     xNorm: 0.56,
-    yNorm: -0.06,
+    yNorm: -0.5,
+    crtHNorm: 0.35,
     vx: 0,
     vy: 0,
     q: [1, 0, 0, 0],
@@ -167,8 +168,161 @@
     burial: 0,
     swayT: 0,
     cachedPose: null,
-    dust: [], // 3D world-space particles around impact crater: (wx, wy, wz)
+    entryBurstDone: false,
+    pinchBurstDone: false,
+    pierceEmitAcc: 0,
+    ventEmitAcc: 0,
+    sinkAge: 0,
+    dust: [], // 3D world-space sand particles around impact crater: (wx, wy, wz)
+    plungeBubbles: [], // Physically simulated underwater air-entrainment & wake bubbles
+    cavityMist: [], // Turbulent silvery aerated water-entry cavity & pinch-off veil
   };
+
+  function emitPlungeBubble(x, y, vx, vy, r, wz, kind) {
+    if (sunken.plungeBubbles.length >= 210) return;
+    sunken.plungeBubbles.push({
+      x,
+      y,
+      vx,
+      vy,
+      r,
+      wz, // <0 behind CRT, >=0 in front of CRT
+      kind, // 0 = micro fizz, 1 = mid wake bubble, 2 = hero oblate air pocket
+      life: 0,
+      maxLife: kind === 2 ? 3.2 + rand() * 2.2 : kind === 1 ? 2.8 + rand() * 2.6 : 2.2 + rand() * 2.4,
+      wobbleFreq: (kind === 2 ? 7.5 : 5.2) + rand() * 4.5,
+      wobblePhase: rand() * 6.28,
+      zigFreq: 2.2 + rand() * 2.8,
+      zigAmp: (kind === 2 ? 12 : kind === 1 ? 8 : 3.5) + rand() * 6,
+      buoyancy: kind === 2 ? 42 + rand() * 18 : kind === 1 ? 24 + rand() * 14 : 9 + rand() * 8,
+    });
+  }
+
+  function emitCavityMist(x, y, vx, vy, r, wz, alpha) {
+    if (sunken.cavityMist.length >= 84) return;
+    sunken.cavityMist.push({
+      x,
+      y,
+      vx,
+      vy,
+      r,
+      wz,
+      alpha,
+      grow: 2.2 + rand() * 2.6,
+      life: 0,
+      maxLife: 1.5 + rand() * 1.4,
+      phase: rand() * 6.28,
+    });
+  }
+
+  function spawnPlungeEntryBurst(cx, crtW, crtH) {
+    // Initial water-entry air-cavity sheet + dense bubble splash dragged beneath the surface.
+    const halfW = crtW * 0.44;
+    for (let i = 0; i < 22; i++) {
+      const u = (rand() - 0.5) * 2;
+      const wz = (rand() - 0.5) * 2;
+      emitCavityMist(
+        cx + u * halfW * 0.85,
+        2 + rand() * 12,
+        u * (14 + rand() * 18),
+        18 + rand() * 28,
+        4.5 + rand() * 5.0,
+        wz,
+        0.22 + rand() * 0.14,
+      );
+    }
+    for (let i = 0; i < 14; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitPlungeBubble(
+        cx + u * halfW * 0.9,
+        2 + rand() * 10,
+        u * (16 + rand() * 22),
+        14 + rand() * 24,
+        2.5 + rand() * 2.0,
+        (rand() - 0.5) * 2,
+        2,
+      );
+    }
+    for (let i = 0; i < 34; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitPlungeBubble(
+        cx + u * halfW,
+        1 + rand() * 14,
+        u * (12 + rand() * 24),
+        16 + rand() * 32,
+        1.2 + rand() * 1.2,
+        (rand() - 0.5) * 2,
+        1,
+      );
+    }
+    for (let i = 0; i < 42; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitPlungeBubble(
+        cx + u * halfW * 1.08,
+        1 + rand() * 16,
+        u * (10 + rand() * 22),
+        10 + rand() * 28,
+        0.7 + rand() * 0.6,
+        (rand() - 0.5) * 2,
+        0,
+      );
+    }
+  }
+
+  function spawnPinchOffBurst(cx, cy, crtW, crtH) {
+    // Hydrostatic cavity pinch-off right behind the freshly submerged CRT top!
+    const topY = max(4, cy - crtH * 0.28);
+    const halfW = crtW * 0.36;
+    for (let i = 0; i < 18; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitCavityMist(
+        cx + u * halfW,
+        topY + (rand() - 0.5) * 14,
+        u * (9 + rand() * 12),
+        -4 + rand() * 16,
+        4.2 + rand() * 4.5,
+        (rand() - 0.5) * 2,
+        0.2 + rand() * 0.14,
+      );
+    }
+    // Classic pinch-off cluster of wobbling hero air pockets + swirling wake fizz.
+    for (let i = 0; i < 14; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitPlungeBubble(
+        cx + u * halfW * 0.85,
+        topY + (rand() - 0.5) * 14,
+        u * (10 + rand() * 14),
+        -6 + rand() * 18,
+        2.7 + rand() * 2.1,
+        (rand() - 0.5) * 2,
+        2,
+      );
+    }
+    for (let i = 0; i < 28; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitPlungeBubble(
+        cx + u * halfW * 1.05,
+        topY + (rand() - 0.5) * 18,
+        u * (12 + rand() * 16),
+        -2 + rand() * 20,
+        1.2 + rand() * 1.3,
+        (rand() - 0.5) * 2,
+        1,
+      );
+    }
+    for (let i = 0; i < 36; i++) {
+      const u = (rand() - 0.5) * 2;
+      emitPlungeBubble(
+        cx + u * halfW * 1.15,
+        topY + (rand() - 0.5) * 22,
+        u * (8 + rand() * 15),
+        2 + rand() * 16,
+        0.7 + rand() * 0.6,
+        (rand() - 0.5) * 2,
+        0,
+      );
+    }
+  }
 
   function spawnSandPlume(cx, floorY, crtW, crtH) {
     sunken.dust.length = 0;
@@ -252,40 +406,187 @@
     return 0.825 + 0.012 * sin(u * 8.2 + 0.6) + 0.007 * cos(u * 17.5 - 0.9);
   }
 
-  window.__onCrtPlunged = (xNorm, tumb) => {
-    sunken.active = true;
-    // Immediately sink in real time the instant it enters the ocean — completely independent of scroll!
-    sunken.phase = 'sinking';
-    const rawX = Number.isFinite(xNorm) ? xNorm : 0.72;
-    sunken.xNorm = max(0.14, min(0.86, rawX));
-    // Start right beneath the water surface so it continues straight down from the splash.
-    sunken.yNorm = -0.04;
-    sunken.vx = (sunken.xNorm < 0.5 ? -1 : 1) * 0.003;
-    // Ultra-slow 1/8× deep-sea descent (0.0256 screen heights/sec).
-    sunken.vy = 0.032;
+  function applySyncedQuat(tumb) {
     if (tumb && Array.isArray(tumb.q) && tumb.q.length === 4) {
       sunken.q = qNorm(tumb.q);
       const al = sqrt(tumb.ax * tumb.ax + tumb.ay * tumb.ay + tumb.az * tumb.az) || 1;
       sunken.ax = tumb.ax / al;
       sunken.ay = tumb.ay / al;
       sunken.az = tumb.az / al;
-    } else {
+      if (Number.isFinite(tumb.omega)) sunken.omega = tumb.omega;
+      return true;
+    }
+    return false;
+  }
+
+  // Live 1:1 sync while the CRT is still piercing the 3D ocean waves in room.js:
+  // exactly the submerged fraction pokes smoothly down from the underwater sea surface!
+  window.__syncCrtPlunge = (info) => {
+    if (!info) return;
+    const isFresh = !sunken.active;
+    sunken.active = true;
+    sunken.phase = 'piercing';
+    if (isFresh) {
+      sunken.entryBurstDone = false;
+      sunken.pinchBurstDone = false;
+      sunken.pierceEmitAcc = 0;
+      sunken.ventEmitAcc = 0;
+      sunken.sinkAge = 0;
+      sunken.plungeBubbles.length = 0;
+      sunken.cavityMist.length = 0;
+    }
+    if (Number.isFinite(info.xNorm)) sunken.xNorm = max(0.12, min(0.88, info.xNorm));
+    if (Number.isFinite(info.submergeNorm)) sunken.yNorm = info.submergeNorm;
+    if (Number.isFinite(info.crtHNorm)) sunken.crtHNorm = max(0.18, min(0.65, info.crtHNorm));
+    if (Number.isFinite(info.vyNorm)) sunken.vy = max(0.02, min(0.28, info.vyNorm));
+    applySyncedQuat(info.tumb);
+    sunken.plumeSpawned = false;
+    sunken.burial = 0;
+    sunken.cachedPose = null;
+  };
+
+  window.__onCrtPlunged = (arg, legacyTumb) => {
+    const isObj = arg && typeof arg === 'object';
+    const xNorm = isObj ? arg.xNorm : arg;
+    const tumb = isObj ? arg.tumb : legacyTumb;
+    const wasPiercing = sunken.active && sunken.phase === 'piercing';
+
+    sunken.active = true;
+    // Immediately continue sinking in real time from the exact synced submerged position — ZERO pop-in!
+    sunken.phase = 'sinking';
+    const rawX = Number.isFinite(xNorm) ? xNorm : sunken.xNorm;
+    sunken.xNorm = max(0.12, min(0.88, rawX));
+    if (isObj && Number.isFinite(arg.submergeNorm)) {
+      sunken.yNorm = arg.submergeNorm;
+    } else if (!wasPiercing) {
+      // Fallback if triggered directly: start completely above sea surface (-crtHNorm/2) so it enters cleanly!
+      sunken.yNorm = -sunken.crtHNorm * 0.52;
+    }
+    if (isObj && Number.isFinite(arg.crtHNorm)) {
+      sunken.crtHNorm = max(0.18, min(0.65, arg.crtHNorm));
+    }
+    sunken.vx = (sunken.xNorm < 0.5 ? -1 : 1) * 0.003;
+    // Carry entry downward velocity smoothly, then water drag brakes it down to 1/8× (0.0256/s).
+    sunken.vy = isObj && Number.isFinite(arg.vyNorm) ? max(0.032, min(0.18, arg.vyNorm * 0.72)) : 0.032;
+    if (!applySyncedQuat(tumb) && !wasPiercing) {
       sunken.q = qFromEuler(0.28, 0.35, -0.24);
       sunken.ax = -0.24;
       sunken.ay = 0.82;
       sunken.az = 0.52;
     }
-    sunken.omega = 0.34;
+    sunken.omega = isObj && tumb && Number.isFinite(tumb.omega) ? max(0.18, min(0.95, tumb.omega * 0.32)) : 0.34;
     sunken.plumeSpawned = false;
     sunken.burial = 0;
     sunken.swayT = 0;
+    sunken.sinkAge = 0;
     sunken.cachedPose = null;
     sunken.dust.length = 0;
+    if (!wasPiercing) {
+      sunken.entryBurstDone = false;
+      sunken.pinchBurstDone = false;
+      sunken.plungeBubbles.length = 0;
+      sunken.cavityMist.length = 0;
+    }
+    if (!sunken.pinchBurstDone && W > 1 && H > 1) {
+      sunken.pinchBurstDone = true;
+      const crtH = max(44, round(H * sunken.crtHNorm));
+      spawnPinchOffBurst(sunken.xNorm * W, sunken.yNorm * H, round((crtH * 4) / 3), crtH);
+    }
   };
   window.__sunkenCrt = sunken;
 
+  function updatePlungeBubbles(dt) {
+    const crtH = max(44, round(H * sunken.crtHNorm));
+    const crtW = round((crtH * 4) / 3);
+    const cx = sunken.xNorm * W;
+    const cy = sunken.yNorm * H;
+    const halfH = crtH * 0.5;
+    const bottomY = cy + halfH;
+
+    // 1) Continuous air entrainment while the CRT pierces the sea surface!
+    if (sunken.phase === 'piercing' && bottomY > 1) {
+      if (!sunken.entryBurstDone) {
+        sunken.entryBurstDone = true;
+        spawnPlungeEntryBurst(cx, crtW, crtH);
+      }
+      sunken.pierceEmitAcc += dt * 78;
+      while (sunken.pierceEmitAcc >= 1) {
+        sunken.pierceEmitAcc -= 1;
+        const side = rand() < 0.5 ? -1 : 1;
+        const edgeX = cx + side * crtW * (0.14 + rand() * 0.34);
+        const spawnY = max(1, min(bottomY - 2, 2 + rand() * min(crtH * 0.55, bottomY)));
+        const rPick = rand();
+        if (rPick < 0.16) {
+          emitPlungeBubble(edgeX, spawnY, side * (8 + rand() * 14), 8 + rand() * 18, 2.3 + rand() * 1.9, (rand() - 0.5) * 2, 2);
+        } else if (rPick < 0.52) {
+          emitPlungeBubble(edgeX, spawnY, side * (6 + rand() * 15), 10 + rand() * 20, 1.2 + rand() * 1.1, (rand() - 0.5) * 2, 1);
+        } else {
+          emitPlungeBubble(edgeX, spawnY, side * (4 + rand() * 12), 6 + rand() * 18, 0.7 + rand() * 0.55, (rand() - 0.5) * 2, 0);
+        }
+        if (rand() < 0.24) {
+          emitCavityMist(edgeX, spawnY, side * (7 + rand() * 10), 6 + rand() * 14, 3.6 + rand() * 4.2, (rand() - 0.5) * 2, 0.16 + rand() * 0.12);
+        }
+      }
+    }
+
+    // 2) Escaping "보글보글" air pockets streaming out of the hollow CRT rear vents/seams while sinking!
+    if (sunken.phase === 'sinking') {
+      sunken.sinkAge += dt;
+      if (sunken.sinkAge < 5.5) {
+        const rate = 24 * exp(-sunken.sinkAge * 0.42);
+        sunken.ventEmitAcc += dt * rate;
+        while (sunken.ventEmitAcc >= 1) {
+          sunken.ventEmitAcc -= 1;
+          const u = (rand() - 0.5) * 2;
+          const bx = cx + u * crtW * 0.34;
+          const by = max(2, cy - crtH * (0.08 + rand() * 0.26));
+          const kind = rand() < 0.22 ? 2 : rand() < 0.62 ? 1 : 0;
+          const r = kind === 2 ? 2.2 + rand() * 1.7 : kind === 1 ? 1.15 + rand() * 1.05 : 0.7 + rand() * 0.5;
+          emitPlungeBubble(bx, by, u * (5 + rand() * 9), -4 + rand() * 10, r, (rand() - 0.5) * 2, kind);
+        }
+      }
+    }
+
+    // 3) Advance turbulent aerated cavity mist (billows outward & rises gently to dissolve).
+    const driftX = dark ? -2.2 : 2.8;
+    for (let i = sunken.cavityMist.length - 1; i >= 0; i--) {
+      const m = sunken.cavityMist[i];
+      m.life += dt;
+      if (m.life >= m.maxLife || m.y < -6) {
+        sunken.cavityMist.splice(i, 1);
+        continue;
+      }
+      m.vx = m.vx * exp(-1.9 * dt) + driftX * dt * 0.5;
+      // Downward plunge drag reverses smoothly into gentle upward buoyant rise.
+      m.vy = m.vy * exp(-2.3 * dt) - 10.5 * dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.r += m.grow * dt * (1 - (m.life / m.maxLife) * 0.6);
+    }
+
+    // 4) Advance physical underwater bubbles (wake drag -> buoyant helical/zig-zag rise -> pop at surface!).
+    for (let i = sunken.plungeBubbles.length - 1; i >= 0; i--) {
+      const b = sunken.plungeBubbles[i];
+      b.life += dt;
+      if (b.life >= b.maxLife || b.y < -2) {
+        sunken.plungeBubbles.splice(i, 1);
+        continue;
+      }
+      // Hydrodynamic drag damps initial downward plunge velocity, while buoyancy pulls upward (-y).
+      b.vx = b.vx * exp(-2.1 * dt) + driftX * dt * 0.45;
+      b.vy = b.vy * exp(-2.6 * dt) - b.buoyancy * dt;
+      const maxRise = -(b.buoyancy * 1.15);
+      if (b.vy < maxRise) b.vy = maxRise;
+      const zig = sin(b.life * b.zigFreq + b.wobblePhase) * b.zigAmp;
+      b.x += (b.vx + zig) * dt;
+      b.y += b.vy * dt;
+    }
+  }
+
   function updateSunken(dt) {
     if (!sunken.active || W < 2 || H < 2) return;
+    updatePlungeBubbles(dt);
+    if (sunken.phase === 'piercing') return;
     sunken.swayT += dt;
 
     const spinQuat = (wRate) => {
@@ -297,8 +598,9 @@
     };
 
     // True seabed elevation in world coordinates (independent of scroll/camera bedLift!).
+    // Keep exact 1:1 Home CRT scale (sunken.crtHNorm) unchanged all the way to the seabed!
     const floorNorm = baseFloorNormAt(sunken.xNorm);
-    const crtDrawH = max(46, round(H * 0.35));
+    const crtDrawH = max(46, round(H * sunken.crtHNorm));
     // First sand contact (bottom edge kisses sand) -> natural 1/4 burial stop depth (no hard clamp!).
     const touchYNorm = floorNorm - (crtDrawH * 0.305) / H;
     const maxRestYNorm = floorNorm - (crtDrawH * 0.22) / H;
@@ -306,13 +608,13 @@
 
     if (sunken.phase === 'sinking') {
       if (sunken.yNorm < touchYNorm) {
-        // Open water: ultra-slow 1/8× terminal descent & smooth continuous 3D rotation.
-        sunken.vy += (0.0256 - sunken.vy) * min(1, dt * 1.4);
+        // Open water: brake plunge momentum smoothly down to ultra-slow 1/8× deep-sea drift (0.0256/s).
+        sunken.vy += (0.0256 - sunken.vy) * min(1, dt * 2.2);
         const flutter = sin(sunken.swayT * 0.85) * 0.0045;
         sunken.xNorm = max(0.14, min(0.86, sunken.xNorm + (sunken.vx + flutter) * dt));
         sunken.vx *= exp(-0.6 * dt);
         sunken.yNorm += sunken.vy * dt;
-        sunken.omega += (0.18 - sunken.omega) * min(1, dt * 0.25);
+        sunken.omega += (0.18 - sunken.omega) * min(1, dt * 1.1);
         spinQuat(sunken.omega);
       } else {
         // Continuous sand resistance: BOTH vy and omega smoothly decelerate to 0 (NO abrupt stop or snap!).
@@ -922,8 +1224,8 @@
       glintPx(p + W + 1, amount * u * r);
     }
 
-    // 4) Sunken CRT (receiving live R3V rays, contact shadow, sand burial & silt plume!).
-    if (sunken.active && dDive > 0.04) {
+    // 4) Sunken CRT (live-synced as it pierces the waves -> receiving live R3V rays, shadow, burial & silt!).
+    if (sunken.active) {
       renderSunkenCrt(wlArr, sandSample, bedLift);
     }
   }
@@ -984,16 +1286,147 @@
     }
   }
 
+  function drawPlungeBubblesLayer(wlArr, behindCrt) {
+    const cxSurf = round(sunken.xNorm * W);
+    const surfShift = wlArr ? wlArr[max(0, min(W - 1, cxSurf))] : 0;
+
+    // 1) Silvery aerated cavity mist veil (turbulent air-water entrainment cloud).
+    for (let i = 0; i < sunken.cavityMist.length; i++) {
+      const m = sunken.cavityMist[i];
+      if (behindCrt ? m.wz >= 0 : m.wz < 0) continue;
+      const u = m.life / m.maxLife;
+      const env = smooth(0, 0.12, u) * (1 - smooth(0.35, 1.0, u));
+      const aBase = m.alpha * env;
+      if (aBase < 0.012) continue;
+      const sx = m.x;
+      const sy = m.y + surfShift;
+      const rad = m.r;
+      const rInt = ceil(rad);
+      const r2 = rad * rad;
+      const xMin = max(0, floor(sx - rInt)),
+        xMax = min(W - 1, ceil(sx + rInt));
+      const yMin = max(0, floor(sy - rInt)),
+        yMax = min(H - 1, ceil(sy + rInt));
+      for (let py = yMin; py <= yMax; py++) {
+        for (let px = xMin; px <= xMax; px++) {
+          if (wlArr && py < wlArr[px]) continue;
+          const dx = px - sx,
+            dy = py - sy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= r2) continue;
+          const idxP = py * W + px;
+          const turb = 0.8 + sandGrain[idxP] * 0.028;
+          const fall = max(0, 1 - d2 / r2) * turb;
+          const a = min(0.62, aBase * fall * fall);
+          const rayI = sat(rayBuf[idxP] / (dark ? 115 : 155));
+          const mr = (dark ? 115 : 210) + rayI * (dark ? 65 : 42);
+          const mg = (dark ? 168 : 240) + rayI * (dark ? 62 : 15);
+          const mb = (dark ? 215 : 252) + rayI * (dark ? 38 : 3);
+          const idx = idxP << 2;
+          const inv = 1 - a;
+          cleanBytes[idx] = clamp255(round(cleanBytes[idx] * inv + mr * a));
+          cleanBytes[idx + 1] = clamp255(round(cleanBytes[idx + 1] * inv + mg * a));
+          cleanBytes[idx + 2] = clamp255(round(cleanBytes[idx + 2] * inv + mb * a));
+        }
+      }
+    }
+
+    // 2) Wobbling Fresnel air bubbles (oblate spheroids, hollow center, bright sunlit rim + specular glint!).
+    for (let i = 0; i < sunken.plungeBubbles.length; i++) {
+      const b = sunken.plungeBubbles[i];
+      if (behindCrt ? b.wz >= 0 : b.wz < 0) continue;
+      const u = b.life / b.maxLife;
+      const fade = smooth(0, 0.06, u) * (1 - smooth(0.82, 1.0, u));
+      if (fade < 0.02) continue;
+      const sx = b.x;
+      const sy = b.y + surfShift;
+      if (sx < -6 || sx > W + 6 || sy < -6 || sy > H + 6) continue;
+
+      if (b.kind === 0) {
+        // Shimmering micro-bubble fizz speck (bright backlit air point).
+        const px = round(sx),
+          py = round(sy);
+        if (px < 0 || px >= W || py < 0 || py >= H) continue;
+        if (wlArr && py < wlArr[px]) continue;
+        glintPx(py * W + px, (0.42 + 0.3 * b.r) * fade);
+        continue;
+      }
+
+      // Oblate wobbling ellipse for mid & hero bubbles (real rising air pockets flatten vertically!).
+      const wob = sin(b.life * b.wobbleFreq + b.wobblePhase);
+      const rx = b.r * (b.kind === 2 ? 1.2 + 0.14 * wob : 1.1 + 0.08 * wob);
+      const ry = b.r * (b.kind === 2 ? 0.82 - 0.1 * wob : 0.9 - 0.06 * wob);
+      const xMin = max(0, floor(sx - rx - 1)),
+        xMax = min(W - 1, ceil(sx + rx + 1));
+      const yMin = max(0, floor(sy - ry - 1)),
+        yMax = min(H - 1, ceil(sy + ry + 1));
+      const invRx = 1 / max(0.5, rx),
+        invRy = 1 / max(0.5, ry);
+
+      for (let py = yMin; py <= yMax; py++) {
+        const ny = (py - sy) * invRy;
+        const ny2 = ny * ny;
+        if (ny2 > 1.05) continue;
+        for (let px = xMin; px <= xMax; px++) {
+          if (wlArr && py < wlArr[px]) continue;
+          const nx = (px - sx) * invRx;
+          const d2 = nx * nx + ny2;
+          if (d2 >= 1) continue;
+          const rNorm = sqrt(d2);
+          const idxP = py * W + px;
+          const rayI = sat(rayBuf[idxP] / (dark ? 115 : 155));
+
+          // Fresnel bright rim + crisp upper-left specular glint + subtle dark underside meniscus!
+          const rim = smooth(0.42, 0.96, rNorm) * (1 - smooth(0.92, 1.0, rNorm) * 0.35);
+          const gx = nx + 0.36,
+            gy = ny + 0.38;
+          const spec = exp(-(gx * gx + gy * gy) * 9.5);
+          const innerTint = (1 - rNorm * rNorm) * 0.14;
+          const shadeBot = max(0, ny - 0.25) * rim * 0.28;
+
+          const a = min(0.92, (rim * (0.64 + 0.22 * rayI) + spec * 0.92 + innerTint) * fade);
+          if (a < 0.02) continue;
+
+          const br = (dark ? 168 : 232) + spec * 23 - shadeBot * 90;
+          const bg = (dark ? 214 : 248) + spec * 7 - shadeBot * 60;
+          const bb = 255 - shadeBot * 30;
+          const idx = idxP << 2;
+          const inv = 1 - a;
+          cleanBytes[idx] = clamp255(round(cleanBytes[idx] * inv + br * a));
+          cleanBytes[idx + 1] = clamp255(round(cleanBytes[idx + 1] * inv + bg * a));
+          cleanBytes[idx + 2] = clamp255(round(cleanBytes[idx + 2] * inv + bb * a));
+        }
+      }
+    }
+  }
+
   function renderSunkenCrt(wlArr, sandSample, bedLift) {
     const mon = document.getElementById('monitor3d');
     if (!mon || typeof mon.renderDeadQuat !== 'function') return;
 
-    const crtH = max(46, round(H * 0.35));
+    const crtH = max(44, round(H * sunken.crtHNorm));
     const crtW = round((crtH * 4) / 3);
     const cx = round(sunken.xNorm * W);
-    const cy = round(sunken.yNorm * H + bedLift);
+    const floorNorm = baseFloorNormAt(sunken.xNorm);
+    const surfY = wlArr ? wlArr[max(0, min(W - 1, cx))] : 0;
+    const surfAnchor = surfY + sunken.yNorm * H;
+    const bedAnchor = sunken.yNorm * H + bedLift;
+    const cy = round(
+      sunken.yNorm <= 0
+        ? surfAnchor
+        : surfAnchor + (bedAnchor - surfAnchor) * sat(sunken.yNorm / max(0.01, floorNorm)),
+    );
     const x0 = cx - (crtW >> 1);
     const y0 = cy - (crtH >> 1);
+    const hasBubbles = sunken.plungeBubbles.length > 0 || sunken.cavityMist.length > 0;
+    // Still completely above water (0% submerged) and no bubbles -> draw nothing underwater!
+    if (y0 + crtH <= (wlArr ? surfY - 8 : 0)) {
+      if (hasBubbles) {
+        drawPlungeBubblesLayer(wlArr, true);
+        drawPlungeBubblesLayer(wlArr, false);
+      }
+      return;
+    }
 
     // Rasterize dead CRT quaternion pose (cached once settled & buried so steady-state cost is 0ms).
     let src;
@@ -1035,8 +1468,9 @@
       }
     }
 
-    // 4a-2) Back-hemisphere 3D sand silt plumes (wz < 0, billowing UP BEHIND the CRT!).
+    // 4a-2) Back-hemisphere 3D sand silt plumes & plunging air bubbles (wz < 0, BEHIND the CRT!).
     if (sunken.dust.length > 0) drawDustLayer(wlArr, true, bedLift);
+    if (hasBubbles) drawPlungeBubblesLayer(wlArr, true);
 
     // 4b) Composite the sunken CRT pixels, shaded by underwater absorption + live R3V god-rays!
     for (let dy = 0; dy < crtH; dy++) {
@@ -1152,8 +1586,9 @@
       }
     }
 
-    // 4d) Front-hemisphere 3D sand silt plumes (wz >= 0, wrapping over the lower CRT front!).
+    // 4d) Front-hemisphere 3D sand silt plumes & plunging Fresnel bubbles (wz >= 0, wrapping OVER the CRT!).
     if (sunken.dust.length > 0) drawDustLayer(wlArr, false, bedLift);
+    if (hasBubbles) drawPlungeBubblesLayer(wlArr, false);
   }
 
   // ---- Composite frame for current scroll progress s in [0..1] -------------
@@ -1252,8 +1687,14 @@
     animId = requestAnimationFrame(loop);
     if (now - lastVhsTick < 33.3 && !scrollDirty) return;
     lastVhsTick = now;
-    // Update scene at ~15fps (or immediately during scroll / active CRT sinking & dust plume!).
-    const activeMotion = scrollDirty || (sunken.active && (sunken.phase !== 'buried' || sunken.dust.length > 0));
+    // Update scene at ~15fps (or immediately during scroll / active CRT sinking, bubbles & dust plume!).
+    const activeMotion =
+      scrollDirty ||
+      (sunken.active &&
+        (sunken.phase !== 'buried' ||
+          sunken.dust.length > 0 ||
+          sunken.plungeBubbles.length > 0 ||
+          sunken.cavityMist.length > 0));
     if (activeMotion || now - lastSceneTick >= 66) {
       scrollDirty = false;
       renderScene(now);

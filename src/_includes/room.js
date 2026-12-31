@@ -472,16 +472,30 @@
         panel.style.clipPath = `polygon(${poly.join(',')})`;
       }
       measure();
-      // Fully submerged & underwater refracted ghost dissolved -> hide CRT, hand off to underwater seabed & arm 1s stub retract!
-      if (geo.sTop - geo.mTop + y + geo.sh * 0.08 > waterY + 26 * unit) {
+      // Live 1:1 single-model sync across the sea surface: the exact submerged portion enters
+      // the underwater view pixel-by-pixel with the same 3D quaternion as it pierces the waves!
+      const pLeft = geo.sLeft - geo.mLeft + x;
+      const pTop = geo.sTop - geo.mTop + y;
+      const cxCss = pLeft + geo.w * 0.5;
+      const cyCss = pTop + geo.sh * 0.5;
+      const wyCenter = seaWaveY(cxCss, now);
+      const vh = max(1, innerHeight);
+      const syncData = {
+        xNorm: cxCss / max(1, geo.mw),
+        submergeNorm: (cyCss - wyCenter) / vh,
+        crtHNorm: geo.sh / vh,
+        vyNorm: fallVy / vh,
+        tumb: canvas.getTumble?.(),
+      };
+      window.__syncCrtPlunge?.(syncData);
+      // Fully submerged & underwater refracted ghost dissolved -> hide above-water CRT & seamlessly hand off physics!
+      if (pTop + geo.sh * 0.08 > waterY + 26 * unit) {
         sunk = true;
         falling = false;
         canvas.stopTumble?.();
         panel.style.visibility = 'hidden';
         panel.setAttribute('aria-hidden', 'true');
-        const dropXNorm = (geo.sLeft - geo.mLeft + x + geo.w * HOME_X) / max(1, geo.mw);
-        const tumb = canvas.getTumble?.();
-        window.__onCrtPlunged?.(dropXNorm, tumb);
+        window.__onCrtPlunged?.(syncData);
         if (ropes.length > 1) ropes = [ropes[0]];
         stubRetractAt = now + 1000;
         stubOrigSeg = ropes[0]?.seg || 0;

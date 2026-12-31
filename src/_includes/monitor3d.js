@@ -532,8 +532,8 @@
   canvas.getPose = () => ({ yaw: curYaw, pitch: curPitch, roll: curRoll });
   canvas.getTumble = () =>
     tumble
-      ? { q: tumble.q.slice(), ax: tumble.ax, ay: tumble.ay, az: tumble.az }
-      : { q: eulerToQuat(curYaw, curPitch, curRoll), ax: -0.25, ay: 0.82, az: 0.51 };
+      ? { q: tumble.q.slice(), ax: tumble.ax, ay: tumble.ay, az: tumble.az, omega: tumble.lastOmega || 0.34 }
+      : { q: eulerToQuat(curYaw, curPitch, curRoll), ax: -0.25, ay: 0.82, az: 0.51, omega: 0.34 };
   canvas.renderDeadQuat = (qw, qx, qy, qz) => {
     const prevFace = face.slice();
     const prevFaceColor = faceColor;
@@ -1234,7 +1234,7 @@
 
   function schedule() {
     if (queued) return;
-    if (document.hidden || !inView) {
+    if (document.hidden || (!inView && !tumble?.running)) {
       last = 0;
       return;
     }
@@ -1425,7 +1425,7 @@
   canvas.dataset.ready = '1';
   canvas.closest('.stage')?.classList.add('ready');
   const syncVis = () => {
-    if (document.hidden || !inView) {
+    if (document.hidden || (!inView && !tumble?.running)) {
       last = 0;
       if (vhsRaf) {
         cancelAnimationFrame(vhsRaf);
@@ -1433,7 +1433,7 @@
       }
       return;
     }
-    kickVhsLoop();
+    if (inView) kickVhsLoop();
     if (active || away || pointer || tumble?.running || boot !== null || shiver > 0.01 || strainProg > 0.01) {
       schedule();
     }

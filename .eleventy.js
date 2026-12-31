@@ -14,7 +14,6 @@ module.exports = function (eleventyConfig) {
     author: {
       name: "sheepycrunch",
     },
-    description: "sheepycrunch — 인디 웹 게임과 작은 실험들을 모아둔 개인 공간",
     ogImage: "/images/monitor.png",
     navigation: [
       { name: "writing", url: "/writing.html" },
