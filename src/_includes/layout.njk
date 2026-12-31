@@ -69,13 +69,12 @@
       <nav class="uw-nav" aria-label="Archive navigation" lang="en">
         <a href="/writing.html" data-tab="writing"{% if (activeTab or "writing") == "writing" %} aria-current="page"{% endif %}>writing</a>
         <a href="/gallery.html" data-tab="gallery"{% if activeTab == "gallery" %} aria-current="page"{% endif %}>gallery</a>
-        <a href="/playground.html" data-tab="playground"{% if activeTab == "playground" %} aria-current="page"{% endif %}>playground</a>
+        <a href="/slop.html" data-tab="slop"{% if activeTab == "slop" %} aria-current="page"{% endif %}>slop</a>
         <a href="/licenses.html" data-tab="licenses"{% if activeTab == "licenses" %} aria-current="page"{% endif %}>licenses</a>
       </nav>
       <main class="uw-sheet">
         {% set activeTab = activeTab or "writing" %}
         {% include "space_panels.njk" %}
-        <footer>&copy; 2026 sheepycrunch</footer>
       </main>
     </div>
   </section>
@@ -90,13 +89,13 @@
       const titles = {
         writing: 'writing · {{ site.title }}',
         gallery: 'gallery · {{ site.title }}',
-        playground: 'playground · {{ site.title }}',
+        slop: 'slop · {{ site.title }}',
         licenses: 'Licenses & Credits · {{ site.title }}',
       };
       const urls = {
         writing: '/writing.html',
         gallery: '/gallery.html',
-        playground: '/playground.html',
+        slop: '/slop.html',
         licenses: '/licenses.html',
       };
 
@@ -140,7 +139,7 @@
           return;
         }
         const p = location.pathname;
-        const tab = (e.state && e.state.tab) || (p.includes('gallery') ? 'gallery' : p.includes('playground') ? 'playground' : p.includes('licenses') ? 'licenses' : 'writing');
+        const tab = (e.state && e.state.tab) || (p.includes('gallery') ? 'gallery' : p.includes('slop') ? 'slop' : p.includes('licenses') ? 'licenses' : 'writing');
         activate(tab, false);
         if (uwZone && window.scrollY < uwZone.offsetTop * 0.6) {
           window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });

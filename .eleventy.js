@@ -19,7 +19,7 @@ module.exports = function (eleventyConfig) {
     navigation: [
       { name: "writing", url: "/writing.html" },
       { name: "gallery", url: "/gallery.html" },
-      { name: "playground", url: "/playground.html" },
+      { name: "slop", url: "/slop.html" },
       { name: "licenses", url: "/licenses.html" },
     ],
   };

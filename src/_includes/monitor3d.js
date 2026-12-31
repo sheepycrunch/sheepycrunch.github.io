@@ -851,7 +851,7 @@
     M: '57755', O: '25552', P: '65644', R: '65655', S: '34216', T: '72222', X: '55255',
     Y: '55222', 0: '75557', 2: '61247', 4: '55711', 6: '34652', '.': '00002', '+': '02720',
   };
-  const lines = ['SHEEPY BIOS 2.6', 'RAM 640K .... OK', 'TAILS L+R ... OK', 'HEART ....... OK', 'SASS ....... MAX'];
+  const lines = ['BIOS 2.6', 'RAM 640K .... OK', 'TAILS L+R ... OK', 'HEART ....... OK', 'SASS ....... MAX'];
   function rect(left, top, w, h, v) {
     for (let j = max(0, top); j < min(96, top + h); j++)
       face.fill(v, j * 128 + max(0, left), j * 128 + min(128, left + w));

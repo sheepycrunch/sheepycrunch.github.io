@@ -258,14 +258,6 @@ html:not(.pending) #monitor3d:not([data-ready]) {
 .work-list a { font: 400 22px/1.4 var(--display); text-decoration: none; }
 .work-list a:hover, .work-list a:focus-visible { text-decoration: underline; }
 
-.uw-sheet footer {
-  margin-top: 40px;
-  padding-top: 16px;
-  border-top: 1px solid var(--rule);
-  color: var(--uw-soft);
-  font-size: 13.5px;
-}
-
 /* ---- Responsive breakpoints ---- */
 @media (max-width: 480px) {
   .uw-nav { display: flex; width: 100%; justify-content: space-between; gap: 2px; padding: 5px 6px; }

@@ -1,7 +1,7 @@
 {% include "tokens.css" %}
 
 /* Unified single-column minimalist indie blog shell floating over the R3V underwater VHS pass.
-   Zero reload between blog / playground / licenses so #monitor3d and #atmo stay live. */
+   Zero reload between writing / gallery / slop / licenses so #monitor3d and #atmo stay live. */
 :root {
   --k: 1;
   --ink: #0a1426;
@@ -193,7 +193,7 @@ main {
   color: var(--soft);
 }
 
-/* Playground clean single-column index. */
+/* Slop clean single-column index. */
 .work-list { list-style: none; }
 .work-list li {
   padding: 13px 0;
@@ -206,14 +206,6 @@ main {
   text-decoration: none;
 }
 .work-list a:hover, .work-list a:focus-visible { text-decoration: underline; }
-
-footer {
-  margin-top: 40px;
-  padding-top: 16px;
-  border-top: 1px solid var(--rule);
-  color: var(--soft);
-  font-size: 13.5px;
-}
 
 @media (max-width: 480px) {
   nav { gap: 2px; padding: 4px 5px; width: 100%; justify-content: space-between; }

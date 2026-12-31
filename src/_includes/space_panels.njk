@@ -11,9 +11,9 @@
   </ul>
   {%- else %}
   <div class="empty-notice">
-    <p class="empty-lead">아직 올라온 글이 없습니다.</p>
+    <p class="empty-lead">글이 없습니다.</p>
     <p>찾으시는 기록이 작성되지 않았거나, 위치가 변경되었거나, 일시적으로 이용할 수 없습니다.</p>
-    <p class="empty-echo" lang="en">No writings have been published yet, had their location changed, or are temporarily unavailable.</p>
+    <p class="empty-echo" lang="en">The records you are looking for have not been written, had their location changed, or are temporarily unavailable.</p>
   </div>
   {%- endif %}
 </section>
@@ -41,14 +41,14 @@
   </div>
   {%- else %}
   <div class="empty-notice">
-    <p class="empty-lead">아직 올라온 이미지나 영상이 없습니다.</p>
+    <p class="empty-lead">이미지나 영상이 없습니다.</p>
     <p>찾으시는 미디어가 등록되지 않았거나, 위치가 변경되었거나, 일시적으로 이용할 수 없습니다.</p>
-    <p class="empty-echo" lang="en">No images or videos have been added yet, had their location changed, or are temporarily unavailable.</p>
+    <p class="empty-echo" lang="en">The media you are looking for has not been added, had its location changed, or is temporarily unavailable.</p>
   </div>
   {%- endif %}
 </section>
 
-<section id="panel-playground" class="tab-panel" data-panel="playground" lang="en"{% if activeTab != "playground" %} hidden{% endif %}>
+<section id="panel-slop" class="tab-panel" data-panel="slop" lang="en"{% if activeTab != "slop" %} hidden{% endif %}>
   <ul class="work-list">
     <li><a href="https://sheepycrunch.github.io/hamster-racing-web/">roguelike game</a></li>
     <li><a href="https://sheepycrunch.github.io/hamster-toys-web/cage/">go feed the hamster</a></li>
@@ -59,6 +59,24 @@
 
 <section id="panel-licenses" class="tab-panel" data-panel="licenses" lang="en"{% if activeTab != "licenses" %} hidden{% endif %}>
   <article class="prose">
+    <div class="credit-block">
+      <h2>License</h2>
+      <p class="byline">&copy; 2026 sheepycrunch</p>
+      <p>
+        All original works across <strong>writing</strong>, <strong>gallery</strong>, <strong>slop</strong>,
+        and this site's own code and assets are licensed under
+        <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>.
+      </p>
+      <p>
+        Non-commercial use only. For any non-commercial purpose, you are free to copy, modify, remix, build upon,
+        and redistribute them however you like, as long as you give credit to <strong>sheepycrunch</strong>.
+      </p>
+      <p class="note">
+        Imported third-party assets and tools listed below (voice clips, fonts, Wikimedia Commons photos and derivatives,
+        sound effects, and build dependencies) are excluded and remain under their respective terms.
+      </p>
+    </div>
+
     <div class="credit-block">
       <h2>Voice</h2>
       <p class="byline" lang="ja">COEIROINK:リリンちゃん</p>
