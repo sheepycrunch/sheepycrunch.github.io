@@ -500,10 +500,50 @@
       block(port.x, port.y, 5, 0xff77726e);
       block(port.x, port.y, 3, 0xff2a2220);
     }
-    if (!burnt) present();
-    canvas.onpose?.();
+    if (!burnt && !silentOffscreen) present();
+    if (!silentOffscreen) canvas.onpose?.();
     return motion > 0.002;
   }
+
+  let silentOffscreen = false;
+  const deadFrameOut = new Uint32Array(320 * 240);
+  canvas.getPose = () => ({ yaw: curYaw, pitch: curPitch, roll: curRoll });
+  canvas.getTumble = () =>
+    tumble
+      ? { q: tumble.q.slice(), ax: tumble.ax, ay: tumble.ay, az: tumble.az }
+      : { q: eulerToQuat(curYaw, curPitch, curRoll), ax: -0.25, ay: 0.82, az: 0.51 };
+  canvas.renderDeadQuat = (qw, qx, qy, qz) => {
+    const prevFace = face.slice();
+    const prevGlass = glass.slice();
+    const prevUnplugged = unplugged;
+    const prevCutEase = cutEase;
+    silentOffscreen = true;
+    unplugged = true;
+    cutEase = 1;
+    glass.fill(0xff1e1d1c, 0, 27);
+    face.fill(22);
+    const xx = 1 - 2 * (qy * qy + qz * qz),
+      xy = 2 * (qx * qy - qw * qz),
+      xz = 2 * (qx * qz + qw * qy);
+    const yx = 2 * (qx * qy + qw * qz),
+      yy = 1 - 2 * (qx * qx + qz * qz),
+      yz = 2 * (qy * qz - qw * qx);
+    const zx = 2 * (qx * qz - qw * qy),
+      zy = 2 * (qy * qz + qw * qx),
+      zz = 1 - 2 * (qx * qx + qy * qy);
+    renderMatrix(xx, xy, xz, yx, yy, yz, zx, zy, zz, 0, true);
+    deadFrameOut.set(pixels);
+    face.set(prevFace);
+    glass.set(prevGlass);
+    unplugged = prevUnplugged;
+    cutEase = prevCutEase;
+    silentOffscreen = false;
+    return deadFrameOut;
+  };
+  canvas.renderDeadFrame = (dyaw, dpitch, droll) => {
+    const q = eulerToQuat(dyaw, dpitch, droll);
+    return canvas.renderDeadQuat(q[0], q[1], q[2], q[3]);
+  };
 
   function renderPose(yaw, pitch, roll, dt = 1 / 60) {
     curYaw = yaw;

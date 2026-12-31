@@ -11,7 +11,7 @@
   const stage = panel.parentElement;
   const holeEl = stage.querySelector('.hole');
   const canvas = document.getElementById('monitor3d');
-  const room = document.querySelector('main');
+  const room = document.getElementById('home-zone') || document.querySelector('main');
   const behind = room.querySelector('.cord.behind');
   const ahead = room.querySelector('.cord.ahead');
   const ctxB = behind?.getContext('2d');
@@ -472,13 +472,16 @@
         panel.style.clipPath = `polygon(${poly.join(',')})`;
       }
       measure();
-      // Fully submerged & underwater refracted ghost dissolved -> hide CRT and arm 1s stub retract!
+      // Fully submerged & underwater refracted ghost dissolved -> hide CRT, hand off to underwater seabed & arm 1s stub retract!
       if (geo.sTop - geo.mTop + y + geo.sh * 0.08 > waterY + 26 * unit) {
         sunk = true;
         falling = false;
         canvas.stopTumble?.();
         panel.style.visibility = 'hidden';
         panel.setAttribute('aria-hidden', 'true');
+        const dropXNorm = (geo.sLeft - geo.mLeft + x + geo.w * HOME_X) / max(1, geo.mw);
+        const tumb = canvas.getTumble?.();
+        window.__onCrtPlunged?.(dropXNorm, tumb);
         if (ropes.length > 1) ropes = [ropes[0]];
         stubRetractAt = now + 1000;
         stubOrigSeg = ropes[0]?.seg || 0;

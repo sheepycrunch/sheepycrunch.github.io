@@ -1,29 +1,25 @@
 <!doctype html>
-<html lang="ko" data-mode="{{ 'dark' if missing else 'light' }}">
+<html lang="{{ lang or 'ko' }}" data-mode="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }}</title>
   <meta name="description" content="{{ description or site.description }}">
-  {% if missing %}
-    <meta name="robots" content="noindex">
-  {% else %}
-    <link rel="canonical" href="{{ site.url }}{{ page.url }}">
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="{{ site.title }}">
-    <meta property="og:locale" content="ko_KR">
-    <meta property="og:title" content="{{ title }}">
-    <meta property="og:description" content="{{ description or site.description }}">
-    <meta property="og:url" content="{{ site.url }}{{ page.url }}">
-    <meta property="og:image" content="{{ site.url }}{{ ogImage or site.ogImage }}">
-    <meta property="og:image:width" content="320">
-    <meta property="og:image:height" content="240">
-    <meta property="og:image:alt" content="{{ ogImageAlt or 'sheepycrunch CRT 모니터' }}">
-    <meta name="twitter:card" content="summary">
-    <meta name="twitter:title" content="{{ title }}">
-    <meta name="twitter:description" content="{{ description or site.description }}">
-    <meta name="twitter:image" content="{{ site.url }}{{ ogImage or site.ogImage }}">
-  {% endif %}
+  <link rel="canonical" href="{{ site.url }}{{ page.url }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ site.title }}">
+  <meta property="og:locale" content="{{ 'en_US' if lang == 'en' else 'ko_KR' }}">
+  <meta property="og:title" content="{{ title }}">
+  <meta property="og:description" content="{{ description or site.description }}">
+  <meta property="og:url" content="{{ site.url }}{{ page.url }}">
+  <meta property="og:image" content="{{ site.url }}{{ ogImage or site.ogImage }}">
+  <meta property="og:image:width" content="320">
+  <meta property="og:image:height" content="240">
+  <meta property="og:image:alt" content="{{ ogImageAlt or 'sheepycrunch CRT 모니터' }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ title }}">
+  <meta name="twitter:description" content="{{ description or site.description }}">
+  <meta name="twitter:image" content="{{ site.url }}{{ ogImage or site.ogImage }}">
   <link rel="icon" sizes="48x48" href="/favicon.ico">
   <link rel="icon" sizes="32x32" href="/images/favicon-32.png">
   <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
@@ -32,13 +28,11 @@
   <link rel="preload" href="/images/clouds.webp" as="image">
   <link rel="preload" href="/wasm/vhs_post.wasm" as="fetch" crossorigin>
   <script>
-    // Defer the CSS still until the renderer has had a chance to draw.
     (() => {
       const root = document.documentElement;
       root.className = 'pending';
       addEventListener('DOMContentLoaded', () => root.className = '');
     })();
-    // Restore the chosen lamp before the first paint, so reloads never flash.
     {% include "mode.js" %}
   </script>
   <style>{% include "screen.css" %}</style>
@@ -46,52 +40,123 @@
 <body>
   <canvas id="atmo" aria-hidden="true"></canvas>
   {% include "volume.njk" %}
-  <main>
-    {% if not missing %}
+
+  <section id="home-zone" class="home-zone" aria-label="Home">
     <div class="sky">
       <canvas id="orb" width="48" height="48" aria-hidden="true"></canvas>
       <button id="daynight" type="button" aria-label="어두운 화면" aria-pressed="false"></button>
     </div>
-    {% endif %}
     <div class="stage">
-      {% if not missing %}
       <a class="hole" href="/writing.html" aria-label="writing" title="writing">
         <picture>
           <source srcset="/images/hole.webp" type="image/webp">
           <img src="/images/hole.png" width="160" height="160" alt="">
         </picture>
       </a>
-      {% endif %}
       <div class="object screen">
         <canvas id="monitor3d" width="320" height="240" role="img" aria-label="표정이 그려진 흰색 CRT 모니터"></canvas>
         <button id="monitor" type="button" aria-label="CRT 모니터"></button>
       </div>
     </div>
-    {% if not missing %}
     <canvas class="cord behind" aria-hidden="true"></canvas>
     <canvas class="cord ahead" aria-hidden="true"></canvas>
-    {% endif %}
-    <footer class="shore">
-      {% if missing %}
-      <a class="entry" href="{{ target }}" aria-label="404, 돌아가기">{{ content | trim | safe }}</a>
-      {% else %}
-      <noscript><a class="fine blog" href="/writing.html">writing</a></noscript>
-      {% endif %}
-      <a class="fine" href="/licenses.html">licenses</a>
-    </footer>
-  </main>
+  </section>
+
+  <div class="dive-spacer" aria-hidden="true"></div>
+
+  <section id="underwater-zone" class="uw-zone" aria-label="Writing and archive">
+    <div class="uw-shell">
+      <nav class="uw-nav" aria-label="Archive navigation" lang="en">
+        <a href="/writing.html" data-tab="writing"{% if (activeTab or "writing") == "writing" %} aria-current="page"{% endif %}>writing</a>
+        <a href="/gallery.html" data-tab="gallery"{% if activeTab == "gallery" %} aria-current="page"{% endif %}>gallery</a>
+        <a href="/playground.html" data-tab="playground"{% if activeTab == "playground" %} aria-current="page"{% endif %}>playground</a>
+        <a href="/licenses.html" data-tab="licenses"{% if activeTab == "licenses" %} aria-current="page"{% endif %}>licenses</a>
+      </nav>
+      <main class="uw-sheet">
+        {% set activeTab = activeTab or "writing" %}
+        {% include "space_panels.njk" %}
+        <footer>&copy; 2026 sheepycrunch</footer>
+      </main>
+    </div>
+  </section>
+
   <script>
-    try { {% include "atmo.js" %} } catch {}
+    (() => {
+      const initialView = '{{ initialView or "home" }}';
+      const uwZone = document.getElementById('underwater-zone');
+      const holeLink = document.querySelector('.hole');
+      const navLinks = Array.from(document.querySelectorAll('.uw-nav a[data-tab]'));
+      const panels = Array.from(document.querySelectorAll('[data-panel]'));
+      const titles = {
+        writing: 'writing · {{ site.title }}',
+        gallery: 'gallery · {{ site.title }}',
+        playground: 'playground · {{ site.title }}',
+        licenses: 'Licenses & Credits · {{ site.title }}',
+      };
+      const urls = {
+        writing: '/writing.html',
+        gallery: '/gallery.html',
+        playground: '/playground.html',
+        licenses: '/licenses.html',
+      };
+
+      function jumpUnderwaterInstant(tab) {
+        if (tab) activate(tab, true);
+        if (uwZone) window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });
+      }
+
+      function activate(tab, push) {
+        for (const el of panels) el.hidden = el.dataset.panel !== tab;
+        for (const a of navLinks) {
+          if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
+          else a.removeAttribute('aria-current');
+        }
+        if (titles[tab]) document.title = titles[tab];
+        if (push && urls[tab] && location.pathname !== urls[tab]) {
+          history.pushState({ tab, view: 'underwater' }, '', urls[tab]);
+        }
+      }
+
+      if (holeLink) {
+        holeLink.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          jumpUnderwaterInstant('writing');
+        });
+      }
+
+      for (const a of navLinks) {
+        a.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          activate(a.dataset.tab, true);
+        });
+      }
+
+      addEventListener('popstate', (e) => {
+        if (location.pathname === '/' || (e.state && e.state.view === 'home')) {
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          document.title = '{{ site.title }}';
+          return;
+        }
+        const p = location.pathname;
+        const tab = (e.state && e.state.tab) || (p.includes('gallery') ? 'gallery' : p.includes('playground') ? 'playground' : p.includes('licenses') ? 'licenses' : 'writing');
+        activate(tab, false);
+        if (uwZone && window.scrollY < uwZone.offsetTop * 0.6) {
+          window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });
+        }
+      });
+
+      if (initialView === 'underwater' && uwZone) {
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+        window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });
+      }
+    })();
+    try { {% include "atmo_dive.js" %} } catch {}
     try { {% include "monitor3d.js" %} } catch {}
     {% include "reveal.js" %}
-    {% if not missing %}
     {% include "room.js" %}
-    {% endif %}
-  </script>
-  {% if not missing %}
-  <script>
     try { {% include "daynight.js" %} } catch {}
   </script>
-  {% endif %}
 </body>
 </html>
