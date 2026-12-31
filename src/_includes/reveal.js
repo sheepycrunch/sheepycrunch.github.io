@@ -584,7 +584,7 @@
     if (life !== 'dead' || !canvas.revive) return;
     be('reviving');
     canvas.revive();
-    comeback(5000);
+    comeback(3600);
     clearTimeout(ariaTimer);
     clearTimeout(unlockTimer);
     ariaTimer = setTimeout(() => {
@@ -592,13 +592,13 @@
       panel.classList.remove('off');
       canvas.setAttribute('aria-label', '표정이 그려진 흰색 CRT 모니터');
       button.setAttribute('aria-label', 'CRT 모니터');
-    }, 5000);
+    }, 3600);
     unlockTimer = setTimeout(() => {
       if (life !== 'reviving') return;
       recent = [];
       last = -1;
       be('alive');
-    }, 8000);
+    }, 6600);
   }
 
   button.addEventListener('click', () => {

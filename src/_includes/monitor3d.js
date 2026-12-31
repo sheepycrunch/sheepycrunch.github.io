@@ -329,6 +329,28 @@
         }
         continue;
       }
+      if (mat === 1 && faceColor) {
+        const sy = scanBarY;
+        for (; i < end; i++, depth += zx, u += tx, v += sx) {
+          const inv = 1 / depth;
+          const ix = max(0, min(63, (u * inv * 0.5039) | 0));
+          const iy = max(0, min(47, (v * inv * 0.5052) | 0));
+          let c = faceColor[(iy << 6) + ix];
+          if (sy >= 0) {
+            const dy = sy - iy;
+            if (dy >= 0 && dy < 4) {
+              const boost = dy < 1.25 ? 175 : 58;
+              const r = min(255, (c & 255) + boost);
+              const g = min(255, ((c >> 8) & 255) + boost);
+              const b = min(255, ((c >> 16) & 255) + boost);
+              c = 0xff000000 | r | (g << 8) | (b << 16);
+            }
+          }
+          pixels[i] = c;
+          if (zbuf) zbuf[i] = depth;
+        }
+        continue;
+      }
       for (; i < end; i++, depth += zx, u += tx, v += sx) {
         const inv = 1 / depth,
           fx = u * inv,
@@ -514,10 +536,12 @@
       : { q: eulerToQuat(curYaw, curPitch, curRoll), ax: -0.25, ay: 0.82, az: 0.51 };
   canvas.renderDeadQuat = (qw, qx, qy, qz) => {
     const prevFace = face.slice();
+    const prevFaceColor = faceColor;
     const prevGlass = glass.slice();
     const prevUnplugged = unplugged;
     const prevCutEase = cutEase;
     silentOffscreen = true;
+    faceColor = null;
     unplugged = true;
     cutEase = 1;
     glass.fill(0xff1e1d1c, 0, 27);
@@ -534,6 +558,7 @@
     renderMatrix(xx, xy, xz, yx, yy, yz, zx, zy, zz, 0, true);
     deadFrameOut.set(pixels);
     face.set(prevFace);
+    faceColor = prevFaceColor;
     glass.set(prevGlass);
     unplugged = prevUnplugged;
     cutEase = prevCutEase;
@@ -844,72 +869,134 @@
     }
   }
 
-  // Revival: the glass runs a power-on and self-test in a 3×5 face (one octal
-  // digit per row) while the head lifts. The drawn face returns at 5 s.
-  const glyphs = {
-    A: '25755', B: '65656', E: '74647', H: '55755', I: '72227', K: '55655', L: '44447',
-    M: '57755', O: '25552', P: '65644', R: '65655', S: '34216', T: '72222', X: '55255',
-    Y: '55222', 0: '75557', 2: '61247', 4: '55711', 6: '34652', '.': '00002', '+': '02720',
-  };
-  const lines = ['BIOS 2.6', 'RAM 640K .... OK', 'TAILS L+R ... OK', 'HEART ....... OK', 'SASS ....... MAX'];
+  // Revival: full-screen white CRT power-on flash (0..0.38s), then 64 progressive-thickness
+  // low-res (64×48) heart-pareidolia landscape frames at 40 ms each (0.38..2.94s = 2.56s)
+  // with the descending white CRT scanline overlaid on top, followed by degauss (2.94..3.48s).
+  let faceColor = null;
+  let scanBarY = -99;
+  let bootFrames = null;
+  let bootLoading = false;
+  const bootFallback = new Uint32Array(64 * 48);
+
+  function loadBootAtlas() {
+    if (bootFrames || bootLoading) return;
+    bootLoading = true;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const oc = document.createElement('canvas');
+        oc.width = 512;
+        oc.height = 384;
+        const octx = oc.getContext('2d', { willReadFrequently: true });
+        octx.imageSmoothingEnabled = false;
+        octx.drawImage(img, 0, 0, 512, 384);
+        const raw = octx.getImageData(0, 0, 512, 384).data;
+        const frames = new Array(64);
+        for (let idx = 0; idx < 64; idx++) {
+          const buf = new Uint32Array(64 * 48);
+          const ox = (idx & 7) * 64;
+          const oy = (idx >> 3) * 48;
+          for (let py = 0; py < 48; py++) {
+            const scan = py & 1 ? 0.91 : 1.0;
+            const ny = (py - 23.5) / 24;
+            const rowOff = ((oy + py) * 512 + ox) * 4;
+            for (let px = 0; px < 64; px++) {
+              const nx = (px - 31.5) / 32;
+              const vig = scan * (1 - 0.08 * (nx * nx + ny * ny));
+              const p = rowOff + px * 4;
+              const r = min(255, (raw[p] * vig) | 0);
+              const g = min(255, (raw[p + 1] * vig) | 0);
+              const b = min(255, (raw[p + 2] * vig) | 0);
+              buf[(py << 6) + px] = 0xff000000 | r | (g << 8) | (b << 16);
+            }
+          }
+          frames[idx] = buf;
+        }
+        bootFrames = frames;
+      } catch {}
+    };
+    img.onerror = () => {
+      bootLoading = false;
+    };
+    img.src = '/images/boot-hearts.webp';
+  }
+  if (document.readyState === 'complete') loadBootAtlas();
+  else addEventListener('load', loadBootAtlas, { once: true });
+
+  function fillFallbackHeart(idx) {
+    const h = (idx * 137.508) % 360;
+    const rad = (h * Math.PI) / 180;
+    const r = (155 + 95 * cos(rad)) | 0;
+    const g = (155 + 95 * cos(rad - 2.094)) | 0;
+    const b = (155 + 95 * cos(rad + 2.094)) | 0;
+    const fg = 0xff000000 | r | (g << 8) | (b << 16);
+    const bg = 0xff000000 | ((r * 0.14) | 0) | (((g * 0.14) | 0) << 8) | (((b * 0.14) | 0) << 16);
+    for (let py = 0; py < 48; py++) {
+      const ny = -(py - 25.5) / 17.5;
+      for (let px = 0; px < 64; px++) {
+        const nx = (px - 32) / 19.5;
+        const a = nx * nx + ny * ny - 1;
+        bootFallback[(py << 6) + px] = a * a * a - nx * nx * ny * ny * ny <= 0 ? fg : bg;
+      }
+    }
+    return bootFallback;
+  }
+
   function rect(left, top, w, h, v) {
     for (let j = max(0, top); j < min(96, top + h); j++)
       face.fill(v, j * 128 + max(0, left), j * 128 + min(128, left + w));
   }
   function paint(t) {
+    faceColor = null;
+    scanBarY = -99;
     face.fill(24);
-    if (t < 0.36) {
-      // A dot, stretched into a line, opening to the whole field.
-      const w = min(64, 1 + (t / 0.14) * 63) | 0,
-        h = max(1, ((t - 0.14) / 0.22) * 48) | 0;
-      rect(64 - w, 48 - h, w * 2, h * 2, t < 0.14 ? 250 : max(60, 250 - (t - 0.14) * 860) | 0);
-    } else if (t < 4.3) {
-      for (let y = 1; y < 96; y += 3) rect(0, y, 128, 1, 34);
-      if (t < 0.95) {
-        const y = (((t - 0.36) / 0.59) * 96) | 0;
-        rect(0, y - 5, 128, 5, 72);
-        rect(0, y, 128, 2, 196);
-        return;
+    if (t < 0.38) {
+      // Dot -> horizontal line -> expands vertically to fill 100% of the CRT screen bright white (zero bottom gap).
+      if (t < 0.14) {
+        const w = min(64, max(1, (1 + (t / 0.14) * 63) | 0));
+        rect(64 - w, 47, w * 2, 2, 250);
+      } else if (t < 0.3) {
+        const u = (t - 0.14) / 0.16;
+        const h = min(48, max(1, ceil(u * 48)));
+        rect(0, 48 - h, 128, h * 2, 250);
+      } else {
+        // Hold full-screen white edge-to-edge (all 128×96 pixels filled, no bottom gap) before entering frame 0.
+        const fade = (t - 0.3) / 0.08;
+        face.fill((250 - fade * 26) | 0);
       }
-      for (let n = 0; n < lines.length && t >= 0.95 + n * 0.5; n++) {
-        let x = 6;
-        for (const ch of lines[n]) {
-          const g = glyphs[ch];
-          if (g)
-            for (let j = 0; j < 5; j++)
-              for (let i = 0; i < 3; i++) if ((g[j] >> (2 - i)) & 1) rect(x + i * 2, 6 + n * 13 + j * 2, 2, 2, 214);
-          x += 7;
-        }
-        // The cursor rests after the newest line.
-        const newest = n === lines.length - 1 || t < 0.95 + (n + 1) * 0.5;
-        if (newest && (t * 3) % 1 < 0.6) rect(x, 6 + n * 13, 4, 10, 214);
-      }
-      rect(8, 79, 112, 11, 128);
-      rect(10, 81, 108, 7, 28);
-      rect(10, 81, (108 * min(1, (t - 0.95) / 3.25)) | 0, 7, 222);
-    } else if (t < 4.85) {
+    } else if (t < 2.94) {
+      // 64 progressive-thickness heart-silhouette landscapes, 40 ms/frame (2.56 s total),
+      // with the descending white CRT scanline bar drawn directly on top of the images.
+      const mt = t - 0.38;
+      const idx = min(63, (mt / 0.04) | 0);
+      faceColor = bootFrames ? bootFrames[idx] : fillFallbackHeart(idx);
+      scanBarY = ((mt / 0.64) % 1) * 48;
+    } else if (t < 3.48) {
       // Degauss: bands run down the glass and die away.
-      const a = (4.85 - t) / 0.55;
+      const a = (3.48 - t) / 0.54;
       for (let y = 0; y < 96; y++) rect(0, y, 128, 1, (58 + 130 * a * max(0, sin(y * 0.3 - t * 38))) | 0);
     } else face.fill(58);
   }
   function warmup(now) {
     const t = max(0, (now - boot) * 0.001);
-    if (t >= 5) return rise(now);
+    if (t >= 3.6) return rise(now);
     paint(t);
     zbuf = null;
-    // Keep the monitor's existing dead angle fixed throughout BIOS boot (no snap to straight-on).
+    // Keep the monitor's existing dead angle fixed throughout boot (no snap to straight-on).
     renderPose(bootYaw, bootPitch, bootRoll, 0);
     last = now;
-    if (t < 0.9) {
+    if (t < 0.8) {
       still = pixels.slice();
-      smoke((now - start) * 0.001, 1 - t / 0.9);
+      smoke((now - start) * 0.001, 1 - t / 0.8);
       still = null;
     }
     present();
     schedule();
   }
   function rise(now) {
+    faceColor = null;
+    scanBarY = -99;
     face.set(faceArt);
     glass.set(glassArt);
     faceDirty = false;
@@ -917,7 +1004,7 @@
     burnt = false;
     still = start = burst = undefined;
     // Preserve current angle instead of snapping straight-on, and groove rhythmically
-    // without following the mouse during the 3s revival speech (5s..8s).
+    // without following the mouse during the 3s revival speech.
     yaw = targetYaw = bootYaw;
     pitch = targetPitch = bootPitch;
     roll = targetRoll = bootRoll;
@@ -1182,6 +1269,7 @@
 
   canvas.kick = (off) => {
     if (unplugged || burnt) return;
+    loadBootAtlas();
     if (faceDirty) {
       face.set(faceArt);
       glass.set(glassArt);
@@ -1199,6 +1287,7 @@
 
   canvas.revive = () => {
     if (unplugged || !burnt || boot !== null) return;
+    loadBootAtlas();
     clearTimeout(timer);
     glass.set(glassArt);
     bootYaw = curYaw;
@@ -1217,6 +1306,8 @@
     shiver = strainProg = 0;
     pullDx = pullDy = pullTension = pullYaw = pullPitch = pullRoll = 0;
     faceDirty = false;
+    faceColor = null;
+    scanBarY = -99;
     glass.set(glassArt);
     burnt = false;
     boot = null;
