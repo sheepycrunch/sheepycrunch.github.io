@@ -26,10 +26,10 @@
 /* 02 Ethereal (부유하는 풍경): backlit sunlit mist over shimmering shallow water
    by day, tranquil moonlit haze over deep marine water by night. */
 :root {
-  --sky-top: #72a6e0;
-  --sky-mid: #9ac4e6;
-  --sky-mist: #dce8f4;
-  --water: #6e9ec0;
+  --sky-top: #1254c4;
+  --sky-mid: #4892e4;
+  --sky-mist: #c6e0f8;
+  --water: #5088ba;
   --ink: #111b2e;
   --soft: #314460;
   --link: #14306e;
@@ -42,12 +42,6 @@
   --pill-hover: rgb(255 255 255 / 68%);
   --pill-edge: rgb(20 48 110 / 24%);
   --halo: rgb(244 250 255 / 72%);
-  --crt-scan: rgb(12 26 52 / 11%);
-  --crt-r: rgb(255 92 142 / 4.5%);
-  --crt-g: rgb(88 238 172 / 3.5%);
-  --crt-b: rgb(98 168 255 / 5.5%);
-  --crt-vig-out: rgb(14 30 60 / 28%);
-  --crt-vig-in: rgb(14 30 60 / 16%);
   --latin: "Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
   --display: "Dovemayo", "Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --wild: "Dovemayo Wild", "Dovemayo", "Dovemayo Gothic", sans-serif;
@@ -76,12 +70,6 @@
   --pill-hover: rgb(176 210 255 / 24%);
   --pill-edge: rgb(188 214 255 / 26%);
   --halo: rgb(8 16 30 / 76%);
-  --crt-scan: rgb(2 6 16 / 24%);
-  --crt-r: rgb(255 92 142 / 6.5%);
-  --crt-g: rgb(92 246 180 / 5%);
-  --crt-b: rgb(104 176 255 / 8%);
-  --crt-vig-out: rgb(2 6 16 / 74%);
-  --crt-vig-in: rgb(3 8 20 / 48%);
   color-scheme: dark;
 }
 
@@ -95,43 +83,6 @@
   pointer-events: none;
 }
 
-/* Site-wide default analog CRT overlay:
-   - body::before: GPU-composited stepped grain (transform-only, zero per-frame repaints).
-   - body::after: static 2px scanlines, 3px RGB phosphor stripes, and inset bezel vignette. */
-@keyframes crt-noise {
-  0%   { transform: translate3d( 0px,  0px, 0); }
-  12.5%{ transform: translate3d(37px, 23px, 0); }
-  25%  { transform: translate3d(71px, 59px, 0); }
-  37.5%{ transform: translate3d(19px, 83px, 0); }
-  50%  { transform: translate3d(53px, 11px, 0); }
-  62.5%{ transform: translate3d(89px, 41px, 0); }
-  75%  { transform: translate3d(29px, 67px, 0); }
-  87.5%{ transform: translate3d(61px, 91px, 0); }
-}
-body::before {
-  content: "";
-  position: fixed;
-  z-index: 90;
-  inset: -96px;
-  pointer-events: none;
-  background-image: var(--crt-grain, none);
-  background-size: 96px 96px;
-  background-repeat: repeat;
-  will-change: transform;
-  animation: crt-noise .42s steps(1) infinite;
-  image-rendering: pixelated;
-}
-body::after {
-  content: "";
-  position: fixed;
-  z-index: 91;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    repeating-linear-gradient(0deg, var(--crt-scan) 0 1px, transparent 1px 2px),
-    repeating-linear-gradient(90deg, var(--crt-r) 0 1px, var(--crt-g) 1px 2px, var(--crt-b) 2px 3px);
-  box-shadow: inset 0 0 105px var(--crt-vig-out), inset 0 0 26px var(--crt-vig-in);
-}
 button { touch-action: manipulation; }
 
 /* Top-right low-res Ethereal volume control: pixel mute button on the left + slim range bar. */

@@ -1,6 +1,5 @@
-// A fixed-camera, 2.5D take on Michael Moroz's R3V for the submerged pages.
-// https://michaelmoroz.github.io/Fast-Real-Time-Volumetric-Fog-Caustics-R3V/
-// Resolve the folds of the light sheet separately from the much smoother fog.
+// A fixed-camera, 2.5D take on Michael Moroz's R3V for the submerged pages,
+// finished through the shared physical NTSC vhs_post.wasm camcorder filter.
 (() => {
   const root = document.documentElement;
   const canvas = document.getElementById('atmo');
@@ -10,8 +9,6 @@
   const { sin, exp, min, max, abs, round, floor, sqrt, PI } = Math;
   const sat = x => min(1, max(0, x));
   const sq = x => x * x;
-  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  // Phase lookup keeps trigonometry out of the per-pixel loops.
   const wave = new Float32Array(8192);
   for (let i = 0; i < wave.length; i++) wave[i] = sin(i * 2 * PI / wave.length);
   const swell = phase => wave[(phase * (8192 / (2 * PI))) & 8191];
@@ -23,20 +20,19 @@
     drift: .008 + .014 * random(), phase: 2 * PI * random()
   }));
 
-  // The CRT overlay moves this tile independently of the water.
-  try {
-    const tile = document.createElement('canvas');
-    tile.width = tile.height = 96;
-    const grain = tile.getContext('2d', { willReadFrequently: true });
-    const img = grain.createImageData(96, 96);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const n = random() - .5;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = n > 0 ? 252 : 16;
-      img.data[i + 3] = abs(n) * 42;
+  let vhs = null, vhsPtr = 0, vhsW = 0, vhsH = 0;
+  let vhsFrame = ((Date.now() & 0xffff) ^ 0x5233) >>> 0;
+
+  function ensureVhs(w, h) {
+    if (!vhs || w < 2 || h < 2) return false;
+    if (vhsW !== w || vhsH !== h || !vhsPtr) {
+      vhsPtr = vhs.vhs_prepare(w, h, 1, 0x5233_5601); // Preset::VhsSp (1)
+      vhs.vhs_set_effects(239); // All physical stages except bottom head-switch band
+      vhsW = w;
+      vhsH = h;
     }
-    grain.putImageData(img, 0, 0);
-    root.style.setProperty('--crt-grain', `url(${tile.toDataURL()})`);
-  } catch {}
+    return !!vhsPtr;
+  }
 
   const palette = new Uint32Array(1024);
   const horizon = .44;
@@ -44,9 +40,10 @@
 
   function setup() {
     if (document.hidden) return;
-    const scale = max(6, max(innerWidth, innerHeight) / 96);
-    const w = max(48, round(innerWidth / scale));
-    const h = max(36, round(innerHeight / scale));
+    // Calibrated compact resolution (~200-240px wide) so VHS MTF & chroma smear read cleanly at <1ms/frame.
+    const scale = max(4, max(innerWidth, innerHeight) / 220);
+    const w = max(96, min(240, round(innerWidth / scale)));
+    const h = max(72, round(innerHeight / scale));
     if (canvas.width === w && canvas.height === h && mode === root.dataset.mode) return;
     mode = root.dataset.mode;
     paint = scene(w, h, mode === 'dark');
@@ -57,16 +54,13 @@
     const image = ctx.createImageData(w, h);
     const pixels = new Uint32Array(image.data.buffer);
     const base = new Float32Array(w * h);
-    // Light coordinates include the offscreen feet of the tilted shafts.
     const stride = round(w * 1.24 + h * .30);
     const first = floor(h * .61), end = round(h * 1.18);
     const floorLight = new Float32Array(stride * (end - first));
     const beam = new Float32Array(stride), mist = new Float32Array(stride);
-    // Sample the softer ceiling at half width, retaining every row of distant ripples.
     const sky = new Float32Array((w >> 1) + 1);
     const tilt = dark ? -.15 : .19;
 
-    // Cache absorption / exposure, depth haze and screen-locked Bayer + grain.
     const rgb = new Uint8ClampedArray(palette.buffer);
     for (let i = 0; i < palette.length; i++) {
       const q = i / 170;
@@ -75,20 +69,15 @@
       rgb[i * 4 + 2] = dark ? 252 - 228 * exp(-1.18 * q) : 255 - 143 * exp(-1.88 * q);
       rgb[i * 4 + 3] = 255;
     }
-    seed = 3709;
     for (let y = 0; y < h; y++) {
       const v = y / h, depth = 1 - v;
       for (let x = 0; x < w; x++) {
         const u = (x - w * .5) / h;
         const ambient = .12 + depth * (.28 + depth * .18 + .24 / (1 + 4 * sq(u + tilt * (.9 - v))));
-        const dither = (bayer[(y & 3) * 4 + (x & 3)] - 7.5) * .25;
-        base[y * w + x] = ambient * (dark ? 62 : 170) + dither + (random() - .5) * 3.4;
+        base[y * w + x] = ambient * (dark ? 62 : 170);
       }
     }
 
-    // Solve kx*x + kz*z - phase = 2πn along the two main crests. Project only
-    // those near-focus rays, bending them by the slopes of the crossing swells.
-    // A subpixel tent conserves each sample's light as the projected line folds.
     function project(t) {
       floorLight.fill(0);
       const focal = h * .94;
@@ -96,7 +85,6 @@
         const kx = n ? -3.4 : 4.8, kz = n ? 5.8 : 2.6;
         const phase = n ? t * 1.82 - 1.93 : t * 1.55;
         const slope = kz / kx, period = 2 * PI / abs(kx);
-        // Space the samples by projected size, taking fewer in the distance.
         const step = .64 / (focal * sqrt(1 + slope * slope));
         for (let z = .80; z < 5.5; z += z * step) {
           const shift = slope * z - phase / kx;
@@ -141,9 +129,6 @@
         const diffuse = (.005 + .091 * depth * depth) * h / 200;
         const spread = (30 - 20 * depth) / h;
 
-        // In light coordinates a whole shaft occupies one column. Accumulate
-        // upwards from each bright foot, broadening the sharp core with height.
-        // Two exponential sweeps give the soft scattering lobe in linear time.
         let prev = 0, fog = 0;
         for (let x = 1; x < stride - 1; x++) {
           const q = beam[x];
@@ -166,7 +151,6 @@
         if (surface > 0) {
           const z = 1.06 / (.36 - v);
           for (let x = 0; x <= w; x += 2) {
-            // Approximate Snell's window with a slope-perturbed aperture.
             const u = (x - w * .5) / h, wx = u * z * .86;
             const a = swell(4.8 * wx + 2.6 * z - 1.55 * t);
             const b = swell(-3.4 * wx + 5.8 * z - 1.82 * t + 1.93);
@@ -204,7 +188,14 @@
         glint(p + w + 1, amount * u * r);
       }
 
-      // Change backing size only when a complete new frame is ready.
+      if (ensureVhs(w, h)) {
+        const bytes = new Uint8Array(image.data.buffer);
+        const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, w * h * 4);
+        mem.set(bytes);
+        vhs.vhs_apply_rgba(w, h, vhsFrame++, 1001 / 30000);
+        bytes.set(new Uint8Array(vhs.memory.buffer, vhsPtr, w * h * 4));
+      }
+
       if (canvas.width !== w) canvas.width = w;
       if (canvas.height !== h) canvas.height = h;
       ctx.putImageData(image, 0, 0);
@@ -220,12 +211,21 @@
     return paint;
   }
 
-  // One quarter-speed clock for the swells, light and bubbles. Exclude hidden time.
+  fetch('/wasm/vhs_post.wasm')
+    .then(r => (r.ok ? r.arrayBuffer() : null))
+    .then(buf => (buf ? WebAssembly.instantiate(buf, {}) : null))
+    .then(res => {
+      if (!res) return;
+      vhs = res.instance.exports;
+      if (paint && !document.hidden) paint(time);
+    })
+    .catch(() => {});
+
   let time = .42, last, frame = 0;
   function tick(now) {
     if (document.hidden) return;
     frame = requestAnimationFrame(tick);
-    if (now - last < 1000 / 12 - 1) return; // ~12 fps, allowing for frame-clock rounding.
+    if (now - last < 1000 / 12 - 1) return;
     time += (now - last) * .001 * .25;
     last = now;
     paint(time);

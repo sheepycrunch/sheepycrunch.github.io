@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ko" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <meta name="description" content="{{ description }}">
+  <meta name="robots" content="noindex">
+  <link rel="icon" sizes="48x48" href="/favicon.ico">
+  <link rel="icon" sizes="32x32" href="/images/favicon-32.png">
+  <link rel="apple-touch-icon" href="/images/apple-touch-icon.png">
+  <link rel="preload" href="/images/404-clouds.webp" as="image">
+  <link rel="preload" href="/wasm/vhs_post.wasm" as="fetch" crossorigin>
+  <style>
+    @font-face {
+      font-family: "Dovemayo";
+      src: local("둘기마요체"), local("Dovemayo"), url("/fonts/Dovemayo-Medium.woff") format("woff");
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Dovemayo Wild";
+      src: local("거친 둘기마요"), local("Dovemayo_wild"), url("/fonts/Dovemayo_wild.woff2") format("woff2");
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Dovemayo Gothic";
+      src: local("둘기마요 고딕"), local("둘기마요고딕"), local("Dovemayo_gothic"), url("/fonts/Dovemayo_gothic.woff2") format("woff2");
+      font-weight: 400 700;
+      font-display: swap;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      min-height: 100svh;
+      overflow: hidden;
+      background: #0d4db8;
+      color: #fff;
+      font-family: "Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    .bg-fallback {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 56% 42%;
+      pointer-events: none;
+    }
+    #vhs404 {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      image-rendering: pixelated;
+      cursor: pointer;
+    }
+    .a11y-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .home-hit {
+      position: absolute;
+      pointer-events: auto;
+      display: block;
+      text-indent: -9999px;
+      overflow: hidden;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    .home-hit:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 4px;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    noscript main {
+      position: relative;
+      z-index: 5;
+      padding: clamp(28px, 12vh, 110px) clamp(24px, 7vw, 88px);
+      text-shadow: 0 1px 6px rgb(0 24 68 / 45%);
+    }
+    noscript h1 { font: 400 clamp(28px, 5vw, 48px)/1.1 "Dovemayo Wild", sans-serif; margin-bottom: 6px; }
+    noscript p { font-size: clamp(14px, 2vw, 18px); line-height: 1.55; margin-bottom: 10px; }
+    noscript a {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 12px;
+      border: 1px solid rgb(255 255 255 / 75%);
+      color: #fff;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <picture>
+    <source srcset="/images/404-clouds.webp" type="image/webp">
+    <img class="bg-fallback" src="/images/404-clouds.jpg" alt="" aria-hidden="true">
+  </picture>
+  <canvas id="vhs404" aria-hidden="true"></canvas>
+  <div class="a11y-layer">
+    <main class="sr-only">
+      <h1>Error 404 — The page cannot be found</h1>
+      <p>페이지를 찾을 수 없습니다. 찾으시는 페이지가 삭제되었거나 이름이 변경되었거나, 일시적으로 이용할 수 없습니다.</p>
+      <p>The page you are looking for might have been removed, had its name changed, or is temporarily unavailable.</p>
+      <p>HTTP 404 - File not found</p>
+    </main>
+    <a id="homeHit" class="home-hit" href="/" aria-label="홈으로 돌아가기 (Error 404)">돌아가기</a>
+  </div>
+  <noscript>
+    <main>
+      <h1>Error 404</h1>
+      <p>The page cannot be found</p>
+      <p>페이지를 찾을 수 없습니다.<br>찾으시는 페이지가 삭제되었거나 이름이 변경되었거나, 일시적으로 이용할 수 없습니다.</p>
+      <p>HTTP 404 - File not found</p>
+      <a href="/">◂ 돌아가기</a>
+    </main>
+  </noscript>
+  <script>
+  (() => {
+    const canvas = document.getElementById('vhs404');
+    const ctx = canvas && canvas.getContext('2d');
+    const homeHit = document.getElementById('homeHit');
+    if (!canvas || !ctx) return;
+
+    const srcCanvas = document.createElement('canvas');
+    const sctx = srcCanvas.getContext('2d');
+    const imgEl = new Image();
+    imgEl.decoding = 'async';
+    imgEl.src = '/images/404-clouds.webp';
+
+    let W = 0, H = 0;
+    let outImg = null, cleanBytes = null;
+    let vhs = null, vhsPtr = 0;
+    let frameIdx = ((Date.now() & 0xffff) ^ 404) >>> 0;
+    let animId = 0, lastTick = 0;
+    let hoverHome = false;
+
+    function composeClean() {
+      const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight);
+      // Stay inside vhs_post.rs's 320 filter bank (< 480px) so Dovemayo glyphs stay crisp through VhsSp MTF
+      const targetW = vw >= vh ? Math.min(460, Math.max(340, Math.round(vw / 2.8))) : Math.min(340, Math.max(250, Math.round(vw / 1.3)));
+      const targetH = Math.max(200, Math.round((targetW * vh) / vw));
+      W = targetW;
+      H = targetH;
+      canvas.width = W;
+      canvas.height = H;
+      srcCanvas.width = W;
+      srcCanvas.height = H;
+      outImg = ctx.createImageData(W, H);
+
+      // 1. Clean photographic cumulonimbus cloud (cover fit)
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        const iw = imgEl.naturalWidth, ih = imgEl.naturalHeight;
+        const scale = Math.max(W / iw, H / ih);
+        const dw = iw * scale, dh = ih * scale;
+        const dx = (W - dw) * 0.56;
+        const dy = (H - dh) * 0.42;
+        sctx.imageSmoothingEnabled = true;
+        sctx.drawImage(imgEl, dx, dy, dw, dh);
+      } else {
+        const g = sctx.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#0d4db8');
+        g.addColorStop(1, '#5ca0e8');
+        sctx.fillStyle = g;
+        sctx.fillRect(0, 0, W, H);
+      }
+
+      // 2. Classic Error 404 copy set in sheepycrunch's own Dovemayo family, baked pre-VHS
+      const base = Math.min(W, H);
+      const padX = Math.round(W * (vw < vh ? 0.075 : 0.085));
+      let y = Math.round(H * (vw < vh ? 0.21 : 0.20));
+      const wild = '"Dovemayo Wild", "Dovemayo", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+      const display = '"Dovemayo", "Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+      const gothic = '"Dovemayo Gothic", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+
+      sctx.textBaseline = 'top';
+      sctx.textAlign = 'left';
+      sctx.shadowColor = 'rgba(6, 32, 92, 0.48)';
+      sctx.shadowBlur = 4;
+      sctx.shadowOffsetX = 0;
+      sctx.shadowOffsetY = 1;
+
+      const fH1 = Math.max(24, Math.round(base * 0.125));
+      sctx.font = `400 ${fH1}px ${wild}`;
+      sctx.fillStyle = '#ffffff';
+      sctx.fillText('Error 404', padX, y);
+      y += Math.round(fH1 * 1.02);
+
+      const fSub = Math.max(14, Math.round(base * 0.066));
+      sctx.font = `400 ${fSub}px ${display}`;
+      sctx.fillStyle = '#ffffff';
+      sctx.fillText('The page cannot be found', padX, y);
+      y += Math.round(fSub * 1.65);
+
+      const fKo = Math.max(11, Math.round(base * 0.047));
+      sctx.font = `400 ${fKo}px ${gothic}`;
+      sctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
+      const koLines = vw < vh
+        ? ['페이지를 찾을 수 없습니다.', '찾으시는 페이지가 삭제되었거나', '이름이 변경되어 이용할 수 없습니다.']
+        : ['페이지를 찾을 수 없습니다.', '찾으시는 페이지가 삭제되었거나 이름이 변경되었거나,', '일시적으로 이용할 수 없습니다.'];
+      for (const line of koLines) {
+        sctx.fillText(line, padX, y);
+        y += Math.round(fKo * 1.46);
+      }
+
+      y += Math.round(fKo * 0.55);
+      const fEn = Math.max(10, Math.round(base * 0.041));
+      sctx.font = `400 ${fEn}px ${gothic}`;
+      sctx.fillStyle = 'rgba(244, 250, 255, 0.90)';
+      const enLines = vw < vh
+        ? ['The page you are looking for might have', 'been removed, had its name changed,', 'or is temporarily unavailable.']
+        : ['The page you are looking for might have been removed,', 'had its name changed, or is temporarily unavailable.'];
+      for (const line of enLines) {
+        sctx.fillText(line, padX, y);
+        y += Math.round(fEn * 1.4);
+      }
+
+      y += Math.round(base * 0.095);
+      const fFoot = Math.max(11, Math.round(base * 0.044));
+      sctx.font = `400 ${fFoot}px ${display}`;
+      sctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      const footText = 'HTTP 404 - File not found';
+      sctx.fillText(footText, padX, y);
+      const tw = sctx.measureText(footText).width;
+
+      // Understated translucent return pill in Dovemayo (not a copied red stamp)
+      const label = '◂ 돌아가기';
+      const fBtn = Math.max(10, Math.round(base * 0.042));
+      sctx.font = `400 ${fBtn}px ${display}`;
+      const lw = sctx.measureText(label).width;
+      const sx = vw < vh ? padX : Math.round(padX + tw + fFoot * 0.7);
+      const sy = vw < vh ? Math.round(y + fFoot * 1.65) : Math.round(y - fBtn * 0.22);
+      const sw = Math.round(lw + fBtn * 1.25);
+      const sh = Math.round(fBtn * 1.62);
+
+      sctx.shadowBlur = 0;
+      sctx.fillStyle = hoverHome ? 'rgba(255, 255, 255, 0.30)' : 'rgba(10, 44, 112, 0.22)';
+      sctx.fillRect(sx, sy, sw, sh);
+      sctx.strokeStyle = hoverHome ? '#ffffff' : 'rgba(255, 255, 255, 0.74)';
+      sctx.lineWidth = 1;
+      sctx.strokeRect(sx + 0.5, sy + 0.5, sw - 1, sh - 1);
+
+      sctx.shadowColor = 'rgba(6, 32, 92, 0.45)';
+      sctx.shadowBlur = 2;
+      sctx.fillStyle = '#ffffff';
+      sctx.textAlign = 'center';
+      sctx.textBaseline = 'middle';
+      sctx.fillText(label, sx + sw * 0.5, sy + sh * 0.53);
+
+      if (homeHit) {
+        homeHit.style.left = `${(sx / W) * 100}%`;
+        homeHit.style.top = `${(sy / H) * 100}%`;
+        homeHit.style.width = `${(sw / W) * 100}%`;
+        homeHit.style.height = `${(sh / H) * 100}%`;
+      }
+
+      cleanBytes = new Uint8Array(sctx.getImageData(0, 0, W, H).data.buffer);
+      if (vhs) {
+        vhsPtr = vhs.vhs_prepare(W, H, 1, 0x0404_5648); // Preset::VhsSp (1)
+        vhs.vhs_set_effects(255); // Effects::ALL
+      }
+      paintFrame();
+    }
+
+    function paintFrame() {
+      if (!cleanBytes || !outImg) return;
+      if (vhs && vhsPtr) {
+        const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4);
+        mem.set(cleanBytes);
+        vhs.vhs_apply_rgba(W, H, frameIdx++, 1001 / 30000);
+        outImg.data.set(new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4));
+      } else {
+        outImg.data.set(cleanBytes);
+      }
+      ctx.putImageData(outImg, 0, 0);
+    }
+
+    function loop(now) {
+      animId = 0;
+      if (document.hidden) return;
+      animId = requestAnimationFrame(loop);
+      if (now - lastTick < 66) return;
+      lastTick = now;
+      paintFrame();
+    }
+
+    imgEl.onload = composeClean;
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { if (W > 0) composeClean(); });
+    }
+    if (imgEl.complete) composeClean();
+
+    fetch('/wasm/vhs_post.wasm')
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((buf) => (buf ? WebAssembly.instantiate(buf, {}) : null))
+      .then((res) => {
+        if (!res) return;
+        vhs = res.instance.exports;
+        if (W > 0 && H > 0) {
+          vhsPtr = vhs.vhs_prepare(W, H, 1, 0x0404_5648);
+          vhs.vhs_set_effects(255);
+          paintFrame();
+        }
+      })
+      .catch(() => {});
+
+    if (homeHit) {
+      homeHit.addEventListener('pointerenter', () => { hoverHome = true; composeClean(); });
+      homeHit.addEventListener('pointerleave', () => { hoverHome = false; composeClean(); });
+    }
+    canvas.addEventListener('click', () => { location.href = '/'; });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Escape') location.href = '/';
+    });
+
+    let rt = 0;
+    addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(composeClean, 90); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (animId) { cancelAnimationFrame(animId); animId = 0; }
+      } else if (!animId) {
+        lastTick = 0;
+        animId = requestAnimationFrame(loop);
+      }
+    });
+    if (!document.hidden) animId = requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>

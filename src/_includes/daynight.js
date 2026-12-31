@@ -171,9 +171,9 @@
       last = 0;
       return;
     }
-    // 30 fps is plenty for a slow turn; the flip gets every frame.
+    // Keep the idle sky inexpensive. Hover runs faster and the flip gets every frame.
     if (fast) raf = requestAnimationFrame(tick);
-    else timer = setTimeout(() => (raf = requestAnimationFrame(tick)), 30);
+    else timer = setTimeout(() => (raf = requestAnimationFrame(tick)), hover ? 30 : 60);
   }
 
   function tick(now) {
