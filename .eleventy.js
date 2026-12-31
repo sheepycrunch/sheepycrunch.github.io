@@ -14,7 +14,7 @@ module.exports = function (eleventyConfig) {
     author: {
       name: "sheepycrunch",
     },
-    ogImage: "/images/monitor.png",
+    ogImage: "/images/og.jpg",
     navigation: [
       { name: "writing", url: "/writing.html" },
       { name: "gallery", url: "/gallery.html" },

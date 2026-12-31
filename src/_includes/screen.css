@@ -4,7 +4,7 @@
 :root {
   --stage: min(480px, 123vw);
   --k: 1.5;
-  --orb: 80px;
+  --orb: 53px;
   --rule: rgb(13 42 110 / 16%);
   --uw-sheet: rgb(247 251 255 / 90%);
   --uw-edge: rgb(255 255 255 / 86%);
@@ -37,7 +37,7 @@ body { min-height: 200vh; overflow-x: hidden; }
   overflow: hidden;
 }
 
-.sky { position: relative; align-self: center; width: var(--orb); height: var(--orb); }
+.sky { position: absolute; top: 12px; left: 14px; z-index: 5; width: var(--orb); height: var(--orb); }
 #orb { transition: filter .2s; }
 .sky:has(#daynight:is(:hover, :focus-visible)) #orb { filter: brightness(1.08); }
 
@@ -264,10 +264,10 @@ html:not(.pending) #monitor3d:not([data-ready]) {
   .uw-nav a { padding: 4px 8px; font-size: 15.5px; }
 }
 @media (max-width: 599px) and (max-height: 740px) {
-  :root { --orb: 72px; }
+  :root { --orb: 48px; }
 }
 @media (min-width: 600px) {
-  :root { --stage: 480px; --orb: 96px; }
+  :root { --stage: 480px; --orb: 64px; }
   .home-zone { padding-top: 24px; }
 }
 @media (min-width: 680px) {
@@ -279,7 +279,7 @@ html:not(.pending) #monitor3d:not([data-ready]) {
 }
 @media (min-width: 900px) and (min-height: 560px), (min-width: 640px) and (max-height: 559px) {
   .home-zone { display: block; height: 100vh; min-height: 560px; padding: 0; }
-  .sky { position: absolute; top: clamp(6px, 2.2vh, 22px); left: calc(50% - var(--orb) / 2); }
+  .sky { position: absolute; top: clamp(12px, 2.4vh, 24px); left: clamp(14px, 2.4vw, 32px); }
   .stage {
     position: absolute;
     left: calc(50% - var(--stage) / 2);
@@ -288,15 +288,15 @@ html:not(.pending) #monitor3d:not([data-ready]) {
   }
 }
 @media (min-width: 640px) and (max-height: 559px) {
-  :root { --stage: 360px; --k: 1.125; --orb: 64px; }
+  :root { --stage: 360px; --k: 1.125; --orb: 43px; }
   .home-zone { min-height: 340px; }
 }
 @media (min-width: 1100px) and (min-height: 700px) {
   :root { --stage: 640px; --k: 2; }
 }
 @media (min-width: 1680px) and (min-height: 940px) {
-  :root { --stage: 960px; --k: 3; --orb: 144px; }
+  :root { --stage: 960px; --k: 3; --orb: 96px; }
 }
 @media (min-width: 2400px) and (min-height: 1300px) {
-  :root { --stage: 1280px; --k: 4; --orb: 192px; }
+  :root { --stage: 1280px; --k: 4; --orb: 128px; }
 }
