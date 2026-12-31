@@ -2,8 +2,8 @@
 
 /* Unified vertical sky -> 3D sea-surface dive -> underwater seabed + reading space. */
 :root {
-  --stage: min(480px, 123vw);
-  --k: 1.5;
+  --stage: min(280px, 72vw);
+  --k: 0.9;
   --orb: 53px;
   --rule: rgb(13 42 110 / 16%);
   --uw-sheet: rgb(247 251 255 / 90%);
@@ -267,7 +267,7 @@ html:not(.pending) #monitor3d:not([data-ready]) {
   :root { --orb: 48px; }
 }
 @media (min-width: 600px) {
-  :root { --stage: 480px; --orb: 64px; }
+  :root { --stage: 280px; --orb: 64px; }
   .home-zone { padding-top: 24px; }
 }
 @media (min-width: 680px) {
@@ -275,7 +275,7 @@ html:not(.pending) #monitor3d:not([data-ready]) {
   .uw-sheet { padding: 38px 42px 36px; }
 }
 @media (min-width: 700px) and (min-height: 900px) {
-  :root { --stage: 640px; --k: 2; }
+  :root { --stage: 374px; --k: 1.2; }
 }
 @media (min-width: 900px) and (min-height: 560px), (min-width: 640px) and (max-height: 559px) {
   .home-zone { display: block; height: 100vh; min-height: 560px; padding: 0; }
@@ -288,15 +288,15 @@ html:not(.pending) #monitor3d:not([data-ready]) {
   }
 }
 @media (min-width: 640px) and (max-height: 559px) {
-  :root { --stage: 360px; --k: 1.125; --orb: 43px; }
+  :root { --stage: 210px; --k: 0.7; --orb: 43px; }
   .home-zone { min-height: 340px; }
 }
 @media (min-width: 1100px) and (min-height: 700px) {
-  :root { --stage: 640px; --k: 2; }
+  :root { --stage: 374px; --k: 1.2; }
 }
 @media (min-width: 1680px) and (min-height: 940px) {
-  :root { --stage: 960px; --k: 3; --orb: 96px; }
+  :root { --stage: 560px; --k: 1.75; --orb: 96px; }
 }
 @media (min-width: 2400px) and (min-height: 1300px) {
-  :root { --stage: 1280px; --k: 4; --orb: 128px; }
+  :root { --stage: 748px; --k: 2.3; --orb: 128px; }
 }

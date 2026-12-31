@@ -303,9 +303,9 @@
     // the ocean (even as cordPull tilts the rear port upward), while sideways pull still
     // cleanly exposes the wall hole behind the CRT.
     const monBottomRest = s.top - m.top + s.height * 0.785;
-    const seaSafeCord = max(s.width * 0.2, m.height * 0.72 - monBottomRest + 4);
+    const seaSafeCord = max(s.width * 0.25, m.height * 0.745 - monBottomRest);
     const maxReach = hypot(max(120, m.width * 0.5 - 24), max(120, m.height * 0.5 - 24)) * 0.84;
-    const maxCord = min(s.width * 0.27, seaSafeCord, maxReach);
+    const maxCord = min(s.width * 0.62, seaSafeCord, maxReach);
     geo = {
       w: s.width,
       sh: s.height,
