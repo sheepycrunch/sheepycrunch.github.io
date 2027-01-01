@@ -22,7 +22,23 @@
 }
 
 html { scroll-behavior: auto; }
-body { min-height: 200vh; overflow-x: hidden; }
+html.diving { overflow-y: hidden; }
+body { min-height: 200vh; overflow-x: clip; }
+
+/* The sky scrolls with Home until its 73% horizon reaches the top.
+   The negative margin keeps the canvas out of the dive distance. */
+#atmo {
+  --lead: 73vh;
+  --scene: 100vh;
+  display: block;
+  position: sticky;
+  inset: calc(-1 * var(--lead)) auto auto;
+  height: calc(var(--scene) + var(--lead));
+  margin-bottom: calc(-1 * (var(--scene) + var(--lead)));
+}
+@supports (height: 100svh) {
+  #atmo { --lead: 73svh; --scene: 100lvh; }
+}
 
 /* ---- Top viewport: Home sky, CRT monitor, power cord & cracked wall hole ---- */
 .home-zone {
@@ -140,7 +156,7 @@ html:not(.pending) #monitor3d:not([data-ready]) {
 .uw-zone {
   position: relative;
   min-height: 100vh;
-  min-height: 100svh;
+  min-height: 100lvh;
   padding: 52px 20px 38vh;
   color: var(--uw-ink);
   font-size: 16.5px;
@@ -278,7 +294,7 @@ html:not(.pending) #monitor3d:not([data-ready]) {
   :root { --stage: 374px; --k: 1.2; }
 }
 @media (min-width: 900px) and (min-height: 560px), (min-width: 640px) and (max-height: 559px) {
-  .home-zone { display: block; height: 100vh; min-height: 560px; padding: 0; }
+  .home-zone { display: block; height: 100vh; height: 100svh; min-height: 560px; padding: 0; }
   .sky { position: absolute; top: clamp(12px, 2.4vh, 24px); left: clamp(14px, 2.4vw, 32px); }
   .stage {
     position: absolute;

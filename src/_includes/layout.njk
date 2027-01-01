@@ -80,6 +80,7 @@
     (() => {
       const initialView = '{{ initialView or "home" }}';
       const uwZone = document.getElementById('underwater-zone');
+      {% include "dive_scroll.js" %}
       const holeLink = document.querySelector('.hole');
       const navLinks = Array.from(document.querySelectorAll('.uw-nav a[data-tab]'));
       const panels = Array.from(document.querySelectorAll('[data-panel]'));
@@ -95,11 +96,6 @@
         slop: '/slop.html',
         licenses: '/licenses.html',
       };
-
-      function jumpUnderwaterInstant(tab) {
-        if (tab) activate(tab, true);
-        if (uwZone) window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });
-      }
 
       function activate(tab, push) {
         for (const el of panels) el.hidden = el.dataset.panel !== tab;
@@ -117,7 +113,10 @@
         holeLink.addEventListener('click', (e) => {
           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
           e.preventDefault();
-          jumpUnderwaterInstant('writing');
+          activate('writing', true);
+          // Forward should reopen the article, even if Back interrupted the dive.
+          if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+          dive.start(1);
         });
       }
 
@@ -131,24 +130,22 @@
 
       addEventListener('popstate', (e) => {
         if (location.pathname === '/' || (e.state && e.state.view === 'home')) {
-          window.scrollTo({ top: 0, behavior: 'instant' });
+          dive.jump(0);
           document.title = '{{ site.title }}';
           return;
         }
         const p = location.pathname;
         const tab = (e.state && e.state.tab) || (p.includes('gallery') ? 'gallery' : p.includes('slop') ? 'slop' : p.includes('licenses') ? 'licenses' : 'writing');
         activate(tab, false);
-        if (uwZone && window.scrollY < uwZone.offsetTop * 0.6) {
-          window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });
-        }
+        if (window.scrollY < uwZone.offsetTop) dive.jump(1);
       });
 
       if (initialView === 'underwater' && uwZone) {
         if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-        window.scrollTo({ top: uwZone.offsetTop, behavior: 'instant' });
+        dive.jump(1);
       }
+      try { {% include "atmo_dive.js" %} } catch {}
     })();
-    try { {% include "atmo_dive.js" %} } catch {}
     try { {% include "monitor3d.js" %} } catch {}
     {% include "reveal.js" %}
     {% include "room.js" %}

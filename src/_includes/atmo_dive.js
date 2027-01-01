@@ -36,8 +36,13 @@
   }));
 
   // ---- Shared dimensions & buffers -----------------------------------------
+  // W x H is one viewport in render pixels. The canvas extends by the
+  // distance from the sky's top to the horizon. viewportH is in CSS pixels.
   let W = 0,
     H = 0,
+    viewportH = 0,
+    horizonRow = 0,
+    firstRow = 0,
     dark = false;
   let ox = 0.5,
     oy = 0.11;
@@ -64,7 +69,8 @@
   let cloudReady = false,
     cloudBuf = null,
     cloudW = 0,
-    cloudH = 0;
+    cloudH = 0,
+    paintedCloudOffset = null;
   const cloudOff = document.createElement('canvas');
   const cloudCtx = cloudOff.getContext('2d');
 
@@ -77,40 +83,20 @@
 
   function ensureVhs() {
     if (!vhs || W < 2 || H < 2) return false;
-    if (vhsW !== W || vhsH !== H || !vhsPtr) {
-      vhsPtr = vhs.vhs_prepare(W, H, 1, 0x5648_5301); // Preset::VhsSp (1)
+    if (vhsW !== W || vhsH !== canvas.height || !vhsPtr) {
+      vhsPtr = vhs.vhs_prepare(W, canvas.height, 1, 0x5648_5301); // Preset::VhsSp (1)
       vhs.vhs_set_effects(255); // Effects::ALL matching toy_backrooms
       vhsW = W;
-      vhsH = H;
+      vhsH = canvas.height;
     }
     return !!vhsPtr;
   }
 
   // ---- Scroll progress s in [0..1] (0 = Home sky, 1 = Underwater seabed) ---
-  let diveEndPx = 800;
+  const crossingStart = 0.38, crossingEnd = 0.62;
   let scrollS = 0;
-
-  function measureDiveEnd() {
-    const uw = document.getElementById('underwater-zone');
-    if (uw) {
-      const top = uw.offsetTop;
-      if (top > 120) {
-        diveEndPx = top;
-        return;
-      }
-    }
-    diveEndPx = max(320, innerHeight * 1.05);
-  }
-
-  function readScrollS() {
-    measureDiveEnd();
-    return sat(window.scrollY / max(1, diveEndPx));
-  }
-
-  window.__getDiveEnd = () => {
-    measureDiveEnd();
-    return diveEndPx;
-  };
+  window.__getDiveEnd = () => dive.end;
+  window.__getDiveHeight = () => viewportH;
   window.__getScrollS = () => scrollS;
 
   // ---- Sunken CRT state (active ONLY after user rips cord & drops it into Home sea) ---
@@ -694,14 +680,14 @@
     const p2 = wx * -0.84 + wz * 1.78 + t * 1.075;
     const p3 = wx * 1.48 + wz * 2.85 - t * 1.475;
     const p4 = wx * -2.15 + wz * 4.15 + t * 1.775;
-    const c1 = cos(p1),
-      c2 = cos(p2),
-      c3 = cos(p3),
-      c4 = cos(p4);
-    const s1 = sin(p1),
-      s2 = sin(p2),
-      s3 = sin(p3),
-      s4 = sin(p4);
+    const c1 = swell(p1 + PI / 2),
+      c2 = swell(p2 + PI / 2),
+      c3 = swell(p3 + PI / 2),
+      c4 = swell(p4 + PI / 2);
+    const s1 = swell(p1),
+      s2 = swell(p2),
+      s3 = swell(p3),
+      s4 = swell(p4);
     const dhx = c1 * 0.095 - c2 * 0.088 + c3 * 0.068 - c4 * 0.048;
     const dhz = c1 * 0.185 + c2 * 0.188 + c3 * 0.132 + c4 * 0.094;
     const crest = s1 * 0.34 + s2 * 0.28 + s3 * 0.22 + s4 * 0.16;
@@ -709,18 +695,18 @@
   }
 
   function bakeCloudBuffer() {
+    paintedCloudOffset = null;
     if (!cloudReady || !cloudCtx || W < 2 || H < 2) {
       cloudBuf = null;
       return;
     }
-    const baseHorizonY = round(0.73 * H);
     const padX = max(12, round(W * 0.055));
     const iw = cloudImg.naturalWidth,
       ih = cloudImg.naturalHeight;
     let cw = W + padX * 2;
     let ch = round((cw * ih) / iw);
-    const maxH = round(baseHorizonY * 0.88);
-    const minH = round(baseHorizonY * 0.56);
+    const maxH = round(horizonRow * 0.88);
+    const minH = round(horizonRow * 0.56);
     if (ch > maxH) {
       ch = maxH;
       cw = max(W + padX * 2, round((ch * iw) / ih));
@@ -739,32 +725,39 @@
   }
 
   function setupScene() {
-    dark = root.dataset.mode === 'dark';
-    const vw = max(1, innerWidth),
-      vh = max(1, innerHeight);
-    const w = vw >= vh ? 320 : max(180, min(260, round(vw / 1.6)));
+    dive.resize();
+    const rect = canvas.getBoundingClientRect();
+    const lead = -parseFloat(getComputedStyle(canvas).top);
+    const vw = max(1, rect.width),
+      vh = max(1, round(rect.height - lead));
+    // Bound the cost of the extra ocean on tall phones to about one
+    // original portrait frame, independent of the device pixel ratio.
+    const w = vw >= vh ? 320 : max(160, min(260, round(vw / 2), round(sqrt(128000 * vw / rect.height))));
     const h = max(140, round((w * vh) / vw));
+    const rows = h + round((h * lead) / vh);
+    const night = root.dataset.mode === 'dark';
+    if (W === w && H === h && canvas.height === rows && dark === night && vh === viewportH) return;
+    dark = night;
+    viewportH = vh;
+    horizonRow = rows - h;
 
     ox = 0.5;
     oy = 0.11;
     if (orb) {
       const r = orb.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0 && r.top > -vh * 0.5) {
+      if (r.width > 0 && r.height > 0) {
         ox = (r.left + r.width * 0.5) / vw;
-        oy = max(0.04, min(0.35, (r.top + r.height * 0.5) / vh));
+        oy = max(0.04, min(0.35, (r.top + window.scrollY + r.height * 0.5) / vh));
       }
-    }
-
-    if (W === w && H === h && cleanImg && root.dataset.mode === (dark ? 'dark' : 'light')) {
-      // Rebuild palette & ambient if mode changed via observer.
     }
 
     W = w;
     H = h;
     canvas.width = W;
-    canvas.height = H;
-    outImg = ctx.createImageData(W, H);
-    cleanImg = ctx.createImageData(W, H);
+    canvas.height = rows;
+    // A fling can expose the entire sticky runway before the next JS frame.
+    outImg = ctx.createImageData(W, rows);
+    cleanImg = ctx.createImageData(W, rows);
     cleanBytes = new Uint8Array(cleanImg.data.buffer);
     cleanU32 = new Uint32Array(cleanImg.data.buffer);
 
@@ -814,16 +807,17 @@
 
     sunken.cachedPose = null;
     bakeCloudBuffer();
-    measureDiveEnd();
+    return true;
   }
 
   // ---- Render above-water sky, clouds & tilted 3D sea into [0..yLimit(x)] --
   function renderAboveWater(t, uDive, wlArr) {
-    // As user scrolls toward the water (uDive 0->1), camera descends toward sea level
-    // and horizon climbs smoothly so the ocean surface angle flattens right into the lens!
-    const hy = 0.73 - 0.45 * smooth(0, 1, uDive);
+    // The horizon stays on the same *canvas* row until sticky pins it.
+    // The change in camera height still tilts the water during that travel.
+    const shift = firstRow / H;
+    const horizonY = horizonRow - firstRow;
+    const hy = horizonY / H;
     const camH = 2.55 * (1 - uDive) ** 1.55 + 0.08;
-    const horizonY = hy * H;
     const focal = H * 0.92;
     const halfW = W * 0.5;
     const asp = W / H;
@@ -831,7 +825,7 @@
     const driftAmp = cloudW > W ? min(10, floor((cloudW - W) * 0.42)) : 0;
     const shiftPx = driftAmp > 0 ? round(sin(t * 0.065) * driftAmp) : 0;
     const baseOff = cloudBuf ? floor((cloudW - W) * 0.5) + shiftPx : 0;
-    const cloudTop = round(horizonY) - cloudH + 2;
+    const cloudTop = horizonY - cloudH + 2;
     const tr = dark ? 0.34 : 1.0,
       tg = dark ? 0.43 : 1.0,
       tb = dark ? 0.6 : 1.0,
@@ -852,11 +846,16 @@
 
     const waterStart = max(0, floor((hy - 0.025) * H));
 
-    for (let y = 0; y < H; y++) {
+    // Above the horizon only the slow, integer cloud drift changes. VHS
+    // works on a copy, so those rows survive a moving camera verbatim.
+    const reuseSky = !wlArr && paintedCloudOffset === shiftPx;
+    paintedCloudOffset = wlArr ? null : shiftPx;
+    const rows = wlArr ? min(H, ceil(max(...wlArr))) : cleanImg.height;
+    for (let y = reuseSky ? waterStart : 0; y < rows; y++) {
       const v = (y + 0.5) / H;
       const mh = (v - hy) / 0.09;
       const mistBand = exp(-(mh * mh));
-      const skyT = min(1, max(0, v / max(0.16, hy)));
+      const skyT = sat((y + firstRow + 0.5) / horizonRow);
 
       const dy = y + 0.5 - horizonY;
       const hasWater = y >= waterStart && dy > 0.15;
@@ -877,16 +876,16 @@
         wz = zWorld - flowZ;
       }
 
-      const inCloudY = cloudBuf && y >= cloudTop && y < min(H, min(round(horizonY) + 2, cloudTop + cloudH));
+      const inCloudY = cloudBuf && y >= cloudTop && y < horizonY + 2;
       const cRow = inCloudY ? (y - cloudTop) * cloudW : 0;
-      const hFade = inCloudY && y > round(horizonY) - 4 ? sat((round(horizonY) + 2 - y) / 6) : 1;
+      const hFade = inCloudY && y > horizonY - 4 ? sat((horizonY + 2 - y) / 6) : 1;
 
       for (let x = 0; x < W; x++) {
         if (wlArr && y >= wlArr[x]) continue;
 
         const u = (x + 0.5) / W;
         const dx = (u - ox) * asp;
-        const sdy = v - (oy - uDive * 0.25);
+        const sdy = v - (oy - shift);
         const d2 = dx * dx + sdy * sdy;
         const coreGlow = exp(-d2 * 8.4);
         const wideGlow = exp(-d2 * 1.9);
@@ -949,7 +948,8 @@
             vy = camH * vInv,
             vz = -zWorld * vInv;
           const ndotv = max(0, nx * vx + ny * vy + nz * vz);
-          const fresnel = 0.16 + 0.84 * (1 - ndotv) ** 3;
+          const grazing = 1 - ndotv;
+          const fresnel = 0.16 + 0.84 * grazing * grazing * grazing;
 
           const hx = lx + vx,
             hyv = ly + vy,
@@ -1004,6 +1004,7 @@
 
   // ---- Render underwater R3V rays, underside waves, seabed & sunken CRT ----
   function renderUnderwater(uwT, dDive, wlArr) {
+    paintedCloudOffset = null;
     // Surface underside angle tilts up as camera descends deeper (dDive 0->1).
     const horizon = 0.56 - 0.12 * dDive;
     const surfaceBand = 0.46 - 0.16 * dDive;
@@ -1127,7 +1128,9 @@
     // 2) March volumetric R3V shafts & paint water column + sunlit sand seabed.
     beam.fill(0);
     const attenuation = 1 - 0.4 / H;
-    for (let y = uwEnd - 1; y >= 0; y--) {
+    // Shafts march upwards. Stop once every column is hidden by the sky.
+    const topRow = wlArr ? max(0, ceil(min(...wlArr))) : 0;
+    for (let y = uwEnd - 1; y >= topRow; y--) {
       const row = (y - uwFirst) * uwStride,
         v = y / H;
       const depth = max(0, 1 - v);
@@ -1599,24 +1602,32 @@
     lastVhsTick = 0,
     animId = 0;
 
-  function renderScene(now) {
+  function renderScene(now, progress = sat(window.scrollY / dive.end)) {
     if (!cleanImg) return;
     const dt = lastSceneTick ? min(0.08, (now - lastSceneTick) * 0.001) : 1 / 15;
     lastSceneTick = now;
     const t = (now - t0) * 0.001;
     uwTime += dt * 0.25; // Serene 0.25x underwater R3V clock
-    scrollS = readScrollS();
+    scrollS = progress;
+    // Project the waterline and seabed into the visible rows. Keeping the
+    // sky on the same VHS scanlines avoids a small jump at the crossing.
+    firstRow = scrollS <= crossingStart ? 0 : min(horizonRow, round(scrollS * dive.end * H / viewportH));
+    const offset = firstRow * W * 4;
+    if (cleanBytes.byteOffset !== offset) {
+      cleanBytes = new Uint8Array(cleanImg.data.buffer, offset);
+      cleanU32 = new Uint32Array(cleanImg.data.buffer, offset);
+    }
     updateSunken(dt, sat((scrollS - 0.5) / 0.5));
 
-    if (scrollS <= 0.42) {
+    if (scrollS <= crossingStart) {
       // Pure above-water sky, clouds & tilting 3D ocean surface.
       renderAboveWater(t, scrollS / 0.5, null);
-    } else if (scrollS >= 0.58) {
+    } else if (scrollS >= crossingEnd) {
       // Pure underwater R3V rays, underside waves, sunlit sand seabed & sunken CRT.
       renderUnderwater(uwTime, sat((scrollS - 0.5) / 0.5), null);
     } else {
       // Live waterline crossing! Water surface rises across the lens as you dive down.
-      const wProg = smooth(0.42, 0.58, scrollS);
+      const wProg = smooth(crossingStart, crossingEnd, scrollS);
       const wlArr = new Float32Array(W);
       const baseWl = H * (1.06 - 1.12 * wProg);
       for (let x = 0; x < W; x++) {
@@ -1644,18 +1655,22 @@
       }
     }
 
+    // Direct article loads start pinned. Seed the hidden rows for flings
+    // that cross the whole sky before the next main-thread frame.
+    if (offset && !cleanImg.data[3]) cleanImg.data.copyWithin(0, offset, offset * 2);
     presentVhs();
   }
 
   function presentVhs() {
-    if (!outImg || !cleanBytes) return;
+    const frame = cleanImg.data;
+    // Filter the whole scrollable image so a fling never reveals a seam.
     if (ensureVhs()) {
-      const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4);
-      mem.set(cleanBytes);
-      vhs.vhs_apply_rgba(W, H, vhsFrame++, 1001 / 30000);
-      outImg.data.set(new Uint8Array(vhs.memory.buffer, vhsPtr, W * H * 4));
+      const mem = new Uint8Array(vhs.memory.buffer, vhsPtr, frame.length);
+      mem.set(frame);
+      vhs.vhs_apply_rgba(W, canvas.height, vhsFrame++, 1001 / 30000);
+      outImg.data.set(new Uint8Array(vhs.memory.buffer, vhsPtr, frame.length));
     } else {
-      outImg.data.set(cleanBytes);
+      outImg.data.set(frame);
     }
     ctx.putImageData(outImg, 0, 0);
   }
@@ -1680,52 +1695,36 @@
     })
     .catch(() => {});
 
-  let scrollDirty = false;
   function loop(now) {
     animId = 0;
     if (document.hidden) return;
     animId = requestAnimationFrame(loop);
-    if (now - lastVhsTick < 33.3 && !scrollDirty) return;
+    const progress = dive.tick(now);
+    const moving = progress !== scrollS;
+    if (now - lastVhsTick < 33.3 && !moving) return;
     lastVhsTick = now;
     // Update scene at ~15fps (or immediately during scroll / active CRT sinking, bubbles & dust plume!).
     const activeMotion =
-      scrollDirty ||
+      moving ||
       (sunken.active &&
         (sunken.phase !== 'buried' ||
           sunken.dust.length > 0 ||
           sunken.plungeBubbles.length > 0 ||
           sunken.cavityMist.length > 0));
     if (activeMotion || now - lastSceneTick >= 66) {
-      scrollDirty = false;
-      renderScene(now);
+      renderScene(now, progress);
     } else {
       presentVhs();
     }
   }
 
-  setupScene();
-  renderScene(performance.now());
+  function refresh() {
+    if (setupScene()) renderScene(performance.now());
+  }
+  refresh();
   if (!document.hidden) animId = requestAnimationFrame(loop);
-
-  window.addEventListener(
-    'scroll',
-    () => {
-      scrollDirty = true;
-    },
-    { passive: true },
-  );
-  let resizeTimer = 0;
-  addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      setupScene();
-      renderScene(performance.now());
-    }, 90);
-  });
-  new MutationObserver(() => {
-    setupScene();
-    renderScene(performance.now());
-  }).observe(root, { attributes: true, attributeFilter: ['data-mode'] });
+  addEventListener('resize', refresh);
+  new MutationObserver(refresh).observe(root, { attributes: true, attributeFilter: ['data-mode'] });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (animId) {

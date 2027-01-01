@@ -479,7 +479,7 @@
       const cxCss = pLeft + geo.w * 0.5;
       const cyCss = pTop + geo.sh * 0.5;
       const wyCenter = seaWaveY(cxCss, now);
-      const vh = max(1, innerHeight);
+      const vh = max(1, window.__getDiveHeight?.() || innerHeight);
       const syncData = {
         xNorm: cxCss / max(1, geo.mw),
         submergeNorm: (cyCss - wyCenter) / vh,
